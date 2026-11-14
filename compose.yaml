@@ -9,7 +9,7 @@ services:
     user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     working_dir: /workspace
     environment:
-      ROS_DOMAIN_ID: "43"
+      ROS_DOMAIN_ID: "42"
       RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
       HOME: /tmp/solution-home-${LOCAL_UID:-1000}
     volumes:
