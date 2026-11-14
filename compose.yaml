@@ -1,0 +1,37 @@
+services:
+  solution:
+    image: nto-participant-solution:jazzy
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    working_dir: /workspace
+    environment:
+      ROS_DOMAIN_ID: "43"
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+      HOME: /tmp/solution-home-${LOCAL_UID:-1000}
+    volumes:
+      - ./src:/workspace/src:rw
+    networks: [participant_ros]
+    tmpfs:
+      - /workspace/build:rw,nosuid,nodev,size=1g,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
+      - /workspace/install:rw,exec,nosuid,nodev,size=512m,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
+      - /workspace/log:rw,nosuid,nodev,size=128m,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
+    command:
+      - bash
+      - -lc
+      - >-
+        mkdir -p "$$HOME" &&
+        source /opt/ros/jazzy/setup.bash &&
+        colcon --log-base /workspace/log build --base-paths /workspace/src
+        --build-base /workspace/build --install-base /workspace/install &&
+        source /workspace/install/setup.bash &&
+        exec ros2 launch irs_solution solution.launch.py
+    stop_grace_period: 10s
+
+networks:
+  participant_ros:
+    external: true
+    name: ${SIM_ROS_NETWORK:-irs-gazebo-world_ros}
