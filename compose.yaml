@@ -1,37 +1,42 @@
+x-solution-image: &solution-image
+  image: nto-participant-solution:jazzy
+  build:
+    context: .
+    dockerfile: Dockerfile
+
 services:
+  workspace_builder:
+    <<: *solution-image
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    working_dir: /workspace
+    environment:
+      HOME: /tmp
+    volumes: [./:/workspace]
+    entrypoint: [bash, -lc]
+    command:
+      - >-
+        source /opt/ros/jazzy/setup.bash &&
+        colcon build --symlink-install --packages-up-to irs_solution
+
   solution:
     image: nto-participant-solution:jazzy
-    build:
-      context: .
-      dockerfile: Dockerfile
+    depends_on:
+      workspace_builder:
+        condition: service_completed_successfully
     init: true
     restart: unless-stopped
     user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     working_dir: /workspace
+    command: [bash, -ic, 'ros2 launch irs_solution solution.launch.py']
     environment:
-      ROS_DOMAIN_ID: "42"
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-42}
       RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
-      HOME: /tmp/solution-home-${LOCAL_UID:-1000}
-    volumes:
-      - ./src:/workspace/src:rw
-    networks: [participant_ros]
-    tmpfs:
-      - /workspace/build:rw,nosuid,nodev,size=1g,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
-      - /workspace/install:rw,exec,nosuid,nodev,size=512m,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
-      - /workspace/log:rw,nosuid,nodev,size=128m,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000},mode=0755
-    command:
-      - bash
-      - -lc
-      - >-
-        mkdir -p "$$HOME" &&
-        source /opt/ros/jazzy/setup.bash &&
-        colcon --log-base /workspace/log build --base-paths /workspace/src
-        --build-base /workspace/build --install-base /workspace/install &&
-        source /workspace/install/setup.bash &&
-        exec ros2 launch irs_solution solution.launch.py
-    stop_grace_period: 10s
+      HOME: /tmp
+    volumes: [./:/workspace]
+    networks: [sim_ros]
+    stop_grace_period: 15s
 
 networks:
-  participant_ros:
+  sim_ros:
     external: true
     name: ${SIM_ROS_NETWORK:-irs-gazebo-world_ros}

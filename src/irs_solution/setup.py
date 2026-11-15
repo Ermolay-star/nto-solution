@@ -22,6 +22,9 @@ setup(
     description='Participant starter package for the Rover task',
     license='UNLICENSED',
     entry_points={
-        'console_scripts': ['starter_node = irs_solution.starter_node:main'],
+        'console_scripts': [
+            'starter_node = irs_solution.starter_node:main',
+            'planner_node = irs_solution.planner_node:main',
+        ],
     },
 )

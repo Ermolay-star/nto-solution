@@ -1,26 +1,46 @@
 # Решение участника
 
-Это стартовый пример на ROS 2 Jazzy. Контейнер собирает пакет из `src/` и запускает `solution.launch.py`. В примере один Python-узел: он показывает, как подписаться на интерфейсы симулятора, поднять action-серверы и публиковать выходные данные.
+Это стартовый пример на ROS 2 Jazzy. Контейнер собирает пакет из `src/` и запускает `solution.launch.py`. Два Python-узла показывают подписки на интерфейсы симулятора, action-серверы и публикацию выходных данных.
 
-## Запуск
+## Запуск по шагам
 
-Нужны Docker Compose и репозитории `world` и `solution`, подключённые к сети `irs-gazebo-world_ros`. Карта `training_01` и статические TF маркеров приходят из симулятора через ROS; отдельно монтировать их в контейнер решения не нужно.
+Нужны Git, [GitLab CLI (`glab`)](https://docs.gitlab.com/cli/), Docker и Docker Compose. Участник обязан сделать **fork** этого репозитория в своём GitLab. Обычная команда `git clone` не создаёт fork; для этого в терминале используется `glab`.
 
-Один раз создайте локальный `.env`:
+### 1. Создайте fork и скачайте оба репозитория
+
+Один раз войдите в GitLab через `glab`, затем выполните:
 
 ```bash
+glab auth login
+mkdir nto-task
+cd nto-task
+git clone https://gitlab.com/lab_449/nto/ii-stage-26-27/public/world.git world
+glab repo fork lab_449/nto/ii-stage-26-27/public/solution --clone
+```
+
+Последняя команда создаёт fork в вашем аккаунте и клонирует его в папку `solution`. Проверьте, что `origin` указывает на **ваш** fork:
+
+```bash
+cd solution
+git remote -v
 cp .env.example .env
 ```
 
-Сначала запустите симулятор из его репозитория:
+Если ваш UID или GID отличается от `1000`, укажите свои значения `LOCAL_UID` и `LOCAL_GID` в `.env` (их покажут команды `id -u` и `id -g`).
+
+### 2. Запустите мир
+
+Для скачивания образа симулятора может потребоваться `docker login registry.gitlab.com` с выданными вам учётными данными. Запустите мир с GUI:
 
 ```bash
 cd ../world
 docker compose --env-file .env.gui up -d
-docker compose --env-file .env.gui logs -f
+docker compose --env-file .env.gui logs -f sim
 ```
 
-После сообщения `Episode ready` запустите решение из этого репозитория:
+Дождитесь строки `Episode ready`. Нажмите `Ctrl+C`, чтобы выйти из просмотра журнала: симулятор продолжит работать.
+
+### 3. Запустите решение
 
 ```bash
 cd ../solution
@@ -28,20 +48,9 @@ docker compose up --build -d
 docker compose logs -f solution
 ```
 
-Решение автоматически собирается и стартует. При изменении Python-кода перезапустите его, чтобы пересобрать пакет:
+Сервис `workspace_builder` собирает ROS-пакет перед запуском. Если вы изменили код, повторите `docker compose up --build -d`. Для выхода из журнала нажмите `Ctrl+C`. Решение и мир используют сеть `irs-gazebo-world_ros` и ROS domain `42`.
 
-```bash
-docker compose restart solution
-```
-
-Узлы решения и симуляции работают в ROS domain `42`. Посмотреть узлы и топики из контейнера решения:
-
-```bash
-docker compose exec solution bash -lc 'source /workspace/install/setup.bash && ros2 node list'
-docker compose exec solution bash -lc 'source /workspace/install/setup.bash && ros2 topic list'
-```
-
-Остановите решение и симулятор:
+### 4. Остановите контейнеры
 
 ```bash
 docker compose down
@@ -51,30 +60,37 @@ docker compose --env-file .env.gui down
 
 ## Что делает пример
 
-Код находится в `src/irs_solution/irs_solution/starter_node.py`. Узел читает камеру, калибровку, энкодеры, дальномеры, время, карту, costmap, статические TF маркеров и `/simulation/ready`. Сейчас он только запоминает последние сообщения; обработку данных участник добавляет сам.
+В пакете два узла:
 
-Узел запускает action-серверы `/move_to_pose` (`nav2_msgs/action/NavigateToPose`) и `/compute_path_to_pose` (`nav2_msgs/action/ComputePathToPose`). Они принимают запрос и завершают его отказом, потому что в примере ещё нет локализации, планировщика и контроллера. Это ожидаемо: ровер не поедет, а баллы за такой каркас будут нулевыми. Для изучения структуры action-сервера есть [минимальный пример ROS 2 на Python](https://github.com/ros2/examples/tree/jazzy/rclpy/actions/minimal_action_server).
+1. `starter_node.py` получает данные камеры, колёс, дальномеров, карты, costmap, статические TF и сигнал готовности. Он предоставляет сервер `/move_to_pose`. Получив цель, он вызывает планировщик через `/compute_path_to_pose` без заданной стартовой позы: её предстоит определить по данным датчиков.
+2. `planner_node.py` предоставляет сервер `/compute_path_to_pose` и publisher `/planned_path`. Сейчас при запросе он публикует пустой путь и возвращает отказ.
 
-Пока решение публикует безопасную команду остановки и демонстрационные нулевые `/odom`, `/solution/pose`, TF и пустой `/planned_path`. Эти значения не являются оценкой реального положения робота. Их нужно заменить вычисленной одометрией, оценкой в `map`, путём и управлением.
+Оба узла используют `use_sim_time=true`. Отдельный подписчик на `/clock` не требуется. `starter_node.py` пока публикует нулевые `/cmd_vel`, `/odom` и TF с частотой 10 Гц. Это демонстрационные сообщения, а не локализация или управление: ровер не движется и цели завершаются отказом. Участнику нужно реализовать оценку положения, построение пути и движение к цели.
 
 ## Интерфейсы задачи
 
-| Направление | Интерфейс | Тип |
-|---|---|---|
-| Вход | `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` |
-| Вход | `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` |
-| Вход | `/joint_states` | `sensor_msgs/msg/JointState` |
-| Вход | `/range/left`, `/range/right` | `sensor_msgs/msg/Range` |
-| Вход | `/clock` | `rosgraph_msgs/msg/Clock` |
-| Вход | `/simulation/ready` | `std_msgs/msg/Bool` |
-| Вход | `/map`, `/global_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` |
-| Вход | `/tf_static` | `tf2_msgs/msg/TFMessage` |
-| Выход | `/cmd_vel` | `geometry_msgs/msg/Twist` |
-| Выход | `/odom` | `nav_msgs/msg/Odometry` |
-| Выход | `/solution/pose` | `geometry_msgs/msg/PoseStamped`, frame `map` |
-| Выход | `/planned_path` | `nav_msgs/msg/Path`, frame `map` |
-| Выход | `/tf` | Собственные `map → odom → base_footprint` |
-| Action-сервер | `/move_to_pose` | `nav2_msgs/action/NavigateToPose` |
-| Action-сервер | `/compute_path_to_pose` | `nav2_msgs/action/ComputePathToPose` |
+**Входы от симулятора**
 
-Симулятор не выдаёт готовый `/odom` и динамический TF истинной позы. Не читайте истинную позу или начальную pose из файлов мира. Используйте разрешённые сенсоры, `/map`, costmap и статические TF известных маркеров. Подробности интерфейсов и критерии проверки приведены в официальном условии задачи.
+| Топик | Тип | Назначение |
+|---|---|---|
+| `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` | Изображение; на него подписан пример |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | Альтернативное несжатое изображение |
+| `/camera/camera_info` | `sensor_msgs/msg/CameraInfo` | Калибровка камеры |
+| `/joint_states` | `sensor_msgs/msg/JointState` | Углы ведущих колёс в `position` |
+| `/range/left`, `/range/right` | `sensor_msgs/msg/Range` | Дальномеры |
+| `/map`, `/global_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | Карта и препятствия |
+| `/tf_static` | `tf2_msgs/msg/TFMessage` | Положения известных маркеров и геометрия робота |
+| `/simulation/ready` | `std_msgs/msg/Bool` | Готовность эпизода |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Время симуляции через `use_sim_time=true` |
+
+**Интерфейсы решения**
+
+| Интерфейс | Тип | Что требуется |
+|---|---|---|
+| `/move_to_pose` | `nav2_msgs/action/NavigateToPose` | Принять цель и сообщить результат движения |
+| `/planned_path` | `nav_msgs/msg/Path` | Опубликовать путь в `map` |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Публиковать `linear.x` и `angular.z` |
+| `/odom` | `nav_msgs/msg/Odometry` | Публиковать одометрию `odom` → `base_footprint` |
+| `/tf` | `tf2_msgs/msg/TFMessage` | Публиковать собственные `map` → `odom` и `odom` → `base_footprint` |
+
+Подробные требования к поведению и оцениванию приведены в условии задачи.
