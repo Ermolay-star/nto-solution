@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="25" y="35" width="350" height="310" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="200" y="75" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="bold" text-anchor="middle" dominant-baseline="middle">map</text>
+<text x="200" y="307" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">карта</text>
+<rect x="425" y="35" width="350" height="310" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="600" y="75" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="bold" text-anchor="middle" dominant-baseline="middle">odom</text>
+<text x="600" y="307" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">локальный отсчёт</text>
+<rect x="825" y="35" width="350" height="310" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="1000" y="75" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="bold" text-anchor="middle" dominant-baseline="middle">base_footprint</text>
+<text x="1000" y="307" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">центр робота</text>
+<line x1="105" y1="245" x2="245" y2="245" stroke="#bc4053" stroke-width="3" marker-end="url(#arrow)"/>
+<line x1="105" y1="245" x2="105" y2="125" stroke="#16795e" stroke-width="3" marker-end="url(#arrow)"/>
+<circle cx="105" cy="245" r="4" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+<text x="258" y="245" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">x</text>
+<text x="105" y="111" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">y</text>
+<line x1="505" y1="245" x2="645" y2="245" stroke="#bc4053" stroke-width="3" marker-end="url(#arrow)"/>
+<line x1="505" y1="245" x2="505" y2="125" stroke="#16795e" stroke-width="3" marker-end="url(#arrow)"/>
+<circle cx="505" cy="245" r="4" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+<text x="658" y="245" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">x</text>
+<text x="505" y="111" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">y</text>
+<g transform="translate(970 205) rotate(-20) scale(1.25)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<line x1="970" y1="205" x2="1090" y2="161" stroke="#bc4053" stroke-width="3" marker-end="url(#arrow)"/>
+<line x1="970" y1="205" x2="926" y2="85" stroke="#16795e" stroke-width="3" marker-end="url(#arrow)"/>
+<circle cx="970" cy="205" r="5" fill="#aa6200" stroke="#19324b" stroke-width="1"/>
+<text x="1102" y="155" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">x</text>
+<text x="900" y="109" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">y</text>
+<line x1="381" y1="195" x2="417" y2="195" stroke="#1976a3" stroke-width="3" marker-end="url(#arrow)"/>
+<line x1="781" y1="195" x2="817" y2="195" stroke="#1976a3" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="399" y="239" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="normal" text-anchor="middle" dominant-baseline="middle">поправка</text>
+<text x="799" y="239" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="normal" text-anchor="middle" dominant-baseline="middle">одометрия</text>
+</svg>

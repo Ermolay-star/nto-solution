@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<g transform="translate(0 -50)">
+<rect x="60" y="98" width="980" height="90" rx="0" fill="#5b6b78" stroke="#5b6b78" stroke-width="0"/>
+<rect x="60" y="340" width="980" height="90" rx="0" fill="#5b6b78" stroke="#5b6b78" stroke-width="0"/>
+<polyline points="158,265 920,265" fill="none" stroke="#1976a3" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<g transform="translate(170 265) rotate(0) scale(0.85)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<g transform="translate(535 265) rotate(0) scale(0.85)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<circle cx="930" cy="265" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="921" y1="265" x2="939" y2="265" stroke="#16795e" stroke-width="2"/>
+<line x1="930" y1="256" x2="930" y2="274" stroke="#16795e" stroke-width="2"/>
+<text x="930" y="312" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">цель</text>
+<text x="165" y="320" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">старт</text>
+<text x="535" y="320" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">движение по пути</text>
+</g>
+</svg>

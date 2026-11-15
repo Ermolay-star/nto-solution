@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="700" viewBox="0 0 1500 700">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<text x="260" y="105" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="bold" text-anchor="middle" dominant-baseline="middle">Полный габарит</text>
+<text x="755" y="105" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="bold" text-anchor="middle" dominant-baseline="middle">Ведущие колёса</text>
+<text x="1240" y="105" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="bold" text-anchor="middle" dominant-baseline="middle">Направление движения</text>
+<g transform="translate(260 295) rotate(0) scale(2)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<line x1="132" y1="381" x2="132" y2="434" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="388" y1="381" x2="388" y2="434" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="142" y1="425" x2="378" y2="425" stroke="#19324b" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="260" y="461" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="21" font-weight="bold" text-anchor="middle" dominant-baseline="middle">L</text>
+<line x1="132" y1="209" x2="52" y2="209" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="132" y1="381" x2="52" y2="381" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="60" y1="219" x2="60" y2="371" stroke="#19324b" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="94" y="190" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="21" font-weight="bold" text-anchor="middle" dominant-baseline="middle">W</text>
+<text x="260" y="503" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">Корпус и все колёса</text>
+<g transform="translate(755 295) rotate(0) scale(1.9)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<line x1="755" y1="229" x2="951" y2="229" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="755" y1="361" x2="951" y2="361" stroke="#5b6b78" stroke-width="1.5"/>
+<line x1="940" y1="239" x2="940" y2="351" stroke="#1976a3" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="970" y="295" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="21" font-weight="bold" text-anchor="middle" dominant-baseline="middle">B</text>
+<text x="755" y="446" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">между центрами ведущих колёс</text>
+<rect x="632" y="520" width="28" height="12" rx="3" fill="#1976a3" stroke="#19324b" stroke-width="1"/>
+<text x="673" y="526" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="start" dominant-baseline="middle">ведущая пара</text>
+<line x1="1070" y1="558" x2="1430" y2="558" stroke="#5b6b78" stroke-width="2.5" marker-end="url(#arrow)"/>
+<line x1="1070" y1="558" x2="1070" y2="190" stroke="#5b6b78" stroke-width="2.5" marker-end="url(#arrow)"/>
+<circle cx="1070" cy="558" r="5" fill="#5b6b78" stroke="#5b6b78" stroke-width="1"/>
+<text x="1443" y="558" fill="#5b6b78" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="normal" text-anchor="start" dominant-baseline="middle">xₐ</text>
+<text x="1070" y="169" fill="#5b6b78" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="normal" text-anchor="middle" dominant-baseline="middle">yₐ</text>
+<g transform="translate(1250 348) rotate(-35) scale(1.5)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<circle cx="1250" cy="348" r="7" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<line x1="1250" y1="348" x2="1385" y2="253" stroke="#bc4053" stroke-width="3" marker-end="url(#arrow)"/>
+<line x1="1250" y1="348" x2="1155" y2="213" stroke="#16795e" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="1392" y="246" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="21" font-weight="normal" text-anchor="start" dominant-baseline="middle">xᵦ, v</text>
+<text x="1140" y="202" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="21" font-weight="normal" text-anchor="middle" dominant-baseline="middle">yᵦ</text>
+<line x1="1250" y1="348" x2="1395" y2="348" stroke="#5b6b78" stroke-width="1.5" stroke-dasharray="7 5"/>
+<path d="M1395 348 A145 145 0 0 0 1369 265" fill="none" stroke="#aa6200" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="1420" y="316" fill="#aa6200" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="normal" text-anchor="middle" dominant-baseline="middle">θ</text>
+<text x="1250" y="474" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">оси робота начинаются в base_footprint</text>
+<text x="750" y="635" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">Положительное θ отсчитывается от xₐ к xᵦ против часовой стрелки.</text>
+</svg>

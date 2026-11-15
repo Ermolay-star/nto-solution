@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="410" viewBox="0 0 1200 410">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<g transform="translate(0 -70)">
+<rect x="25" y="100" width="360" height="320" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="53" y="139" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Склад</text>
+<g transform="translate(115 225) rotate(0) scale(0.78)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<polyline points="175,225 297,225" fill="none" stroke="#1976a3" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<circle cx="315" cy="225" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="306" y1="225" x2="324" y2="225" stroke="#16795e" stroke-width="2"/>
+<line x1="315" y1="216" x2="315" y2="234" stroke="#16795e" stroke-width="2"/>
+<text x="315" y="272" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle"></text>
+<text x="205" y="342" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">погрузка</text>
+<rect x="420" y="100" width="360" height="320" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="448" y="139" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Получатель</text>
+<g transform="translate(510 225) rotate(0) scale(0.78)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<polyline points="570,225 692,225" fill="none" stroke="#1976a3" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<circle cx="710" cy="225" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="701" y1="225" x2="719" y2="225" stroke="#16795e" stroke-width="2"/>
+<line x1="710" y1="216" x2="710" y2="234" stroke="#16795e" stroke-width="2"/>
+<text x="710" y="272" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle"></text>
+<text x="600" y="342" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">разгрузка</text>
+<rect x="815" y="100" width="360" height="320" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="843" y="139" fill="#19324b" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Парковка</text>
+<g transform="translate(905 225) rotate(0) scale(0.78)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<polyline points="965,225 1087,225" fill="none" stroke="#1976a3" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<circle cx="1105" cy="225" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="1096" y1="225" x2="1114" y2="225" stroke="#16795e" stroke-width="2"/>
+<line x1="1105" y1="216" x2="1105" y2="234" stroke="#16795e" stroke-width="2"/>
+<text x="1105" y="272" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle"></text>
+<text x="995" y="342" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">завершение</text>
+</g>
+</svg>

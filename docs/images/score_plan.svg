@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1150" height="490" viewBox="0 0 1150 490">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<rect x="25" y="95" width="540" height="345" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="53" y="134" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Допустимый путь</text>
+<rect x="230" y="210" width="140" height="125" rx="0" fill="#5b6b78" stroke="#5b6b78" stroke-width="0"/>
+<g transform="translate(110 355) rotate(0) scale(0.68)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<circle cx="485" cy="355" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="476" y1="355" x2="494" y2="355" stroke="#16795e" stroke-width="2"/>
+<line x1="485" y1="346" x2="485" y2="364" stroke="#16795e" stroke-width="2"/>
+<text x="485" y="402" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">цель</text>
+<rect x="585" y="95" width="540" height="345" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="613" y="134" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Недопустимый путь</text>
+<rect x="790" y="210" width="140" height="125" rx="0" fill="#5b6b78" stroke="#5b6b78" stroke-width="0"/>
+<g transform="translate(670 355) rotate(0) scale(0.68)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<circle cx="1045" cy="355" r="22" fill="#e6f3ec" stroke="#16795e" stroke-width="2"/>
+<line x1="1036" y1="355" x2="1054" y2="355" stroke="#16795e" stroke-width="2"/>
+<line x1="1045" y1="346" x2="1045" y2="364" stroke="#16795e" stroke-width="2"/>
+<text x="1045" y="402" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="middle" dominant-baseline="middle">цель</text>
+<polyline points="110,355 160,355 160,185 420,185 485,355" fill="none" stroke="#1976a3" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<polyline points="670,355 1045,355" fill="none" stroke="#bc4053" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 8" marker-end="url(#arrow)"/>
+<text x="290" y="466" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">обходит препятствие</text>
+<text x="865" y="466" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="normal" text-anchor="middle" dominant-baseline="middle">пересекает препятствие</text>
+</svg>

@@ -1,5 +1,7 @@
 # Решение участника
 
+Перед началом работы прочитайте [условие задачи](docs/Доставка%20грузов%20в%20городском%20пространстве%20роботом%20с%20дифференциальной%20платформой.md).
+
 Это стартовый пример на ROS 2 Jazzy. Контейнер собирает пакет из `src/` и запускает `solution.launch.py`. Два Python-узла показывают подписки на интерфейсы симулятора, action-серверы и публикацию выходных данных.
 
 Перед запуском решения прочитайте [инструкцию по запуску симулятора в README `public/world`](https://gitlab.com/lab_449/nto/ii-stage-26-27/public/world/-/blob/main/README.md) и запустите мир по ней.
@@ -81,9 +83,9 @@ docker compose --env-file .env.gui down
 | `/joint_states` | `sensor_msgs/msg/JointState` | Углы ведущих колёс в `position` |
 | `/range/left`, `/range/right` | `sensor_msgs/msg/Range` | Дальномеры |
 | `/map`, `/global_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | Карта и препятствия |
-| `/tf_static` | `tf2_msgs/msg/TFMessage` | Положения известных маркеров и геометрия робота |
+| `/tf_static` | `tf2_msgs/msg/TFMessage` | Позы известных маркеров и неподвижные смещения камеры и дальномеров относительно корпуса; истинной позы движущегося робота здесь нет |
 | `/simulation/ready` | `std_msgs/msg/Bool` | Готовность эпизода |
-| `/clock` | `rosgraph_msgs/msg/Clock` | Время симуляции через `use_sim_time=true` |
+| `/clock` | `rosgraph_msgs/msg/Clock` | При `use_sim_time=true` время доступно через `self.get_clock().now()`; отдельная подписка не нужна |
 
 **Интерфейсы решения**
 

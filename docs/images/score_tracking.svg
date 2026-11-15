@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="490" viewBox="0 0 1200 490">
+<defs><marker id="arrow" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
+<text x="600" y="75" fill="#1976a3" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="normal" text-anchor="middle" dominant-baseline="middle">Синяя линия — опубликованный путь</text>
+<rect x="25" y="95" width="360" height="335" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="53" y="134" fill="#16795e" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Близко к пути</text>
+<polyline points="60,220 350,220" fill="none" stroke="#1976a3" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<g transform="translate(205 220) rotate(0) scale(0.75)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<rect x="420" y="95" width="360" height="335" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="448" y="134" fill="#aa6200" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Отклонение</text>
+<polyline points="455,220 745,220" fill="none" stroke="#1976a3" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<g transform="translate(600 277) rotate(0) scale(0.75)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<line x1="600" y1="277" x2="715" y2="277" stroke="#aa6200" stroke-width="1.5" stroke-dasharray="6 5"/>
+<line x1="715" y1="220" x2="715" y2="277" stroke="#aa6200" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="731" y="248.5" fill="#aa6200" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="start" dominant-baseline="middle">e</text>
+<rect x="815" y="95" width="360" height="335" rx="16" fill="#f8fbfc" stroke="#b8c8d0" stroke-width="1.5"/>
+<text x="843" y="134" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="bold" text-anchor="start" dominant-baseline="middle">Далеко от пути</text>
+<polyline points="850,220 1140,220" fill="none" stroke="#1976a3" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<g transform="translate(995 340) rotate(0) scale(0.75)">
+<rect x="-60" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-60" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="-43" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-17" y="27" width="34" height="16" rx="5" fill="#1976a3" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="-43" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="26" y="27" width="34" height="16" rx="5" fill="#5b6b78" stroke="#19324b" stroke-width="1.5"/>
+<rect x="-64" y="-29" width="128" height="58" rx="12" fill="#d7e5eb" stroke="#19324b" stroke-width="2.5"/>
+<rect x="33" y="-24" width="25" height="48" rx="7" fill="#f3f6f6" stroke="#19324b" stroke-width="1.4"/>
+<path d="M66 0 L52 -9 L52 9 Z" fill="#aa6200" stroke="#19324b" stroke-width="1.5"/>
+<circle cx="0" cy="0" r="3" fill="#aa6200" stroke="#aa6200" stroke-width="1"/>
+</g>
+<line x1="995" y1="340" x2="1110" y2="340" stroke="#bc4053" stroke-width="1.5" stroke-dasharray="6 5"/>
+<line x1="1110" y1="220" x2="1110" y2="340" stroke="#bc4053" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="1126" y="280.0" fill="#bc4053" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="normal" text-anchor="start" dominant-baseline="middle">e</text>
+</svg>
