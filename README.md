@@ -2,6 +2,8 @@
 
 Это стартовый пример на ROS 2 Jazzy. Контейнер собирает пакет из `src/` и запускает `solution.launch.py`. Два Python-узла показывают подписки на интерфейсы симулятора, action-серверы и публикацию выходных данных.
 
+Перед запуском решения прочитайте [инструкцию по запуску симулятора в README `public/world`](https://gitlab.com/lab_449/nto/ii-stage-26-27/public/world/-/blob/main/README.md) и запустите мир по ней.
+
 ## Запуск по шагам
 
 Нужны Git, [GitLab CLI (`glab`)](https://docs.gitlab.com/cli/), Docker и Docker Compose. Участник обязан сделать **fork** этого репозитория в своём GitLab. Обычная команда `git clone` не создаёт fork; для этого в терминале используется `glab`.
@@ -30,7 +32,7 @@ cp .env.example .env
 
 ### 2. Запустите мир
 
-Для скачивания образа симулятора может потребоваться `docker login registry.gitlab.com` с выданными вам учётными данными. Запустите мир с GUI:
+Сначала откройте [README `public/world`](https://gitlab.com/lab_449/nto/ii-stage-26-27/public/world/-/blob/main/README.md): там описаны вход в реестр образов и варианты запуска. Затем запустите мир с GUI:
 
 ```bash
 cd ../world
