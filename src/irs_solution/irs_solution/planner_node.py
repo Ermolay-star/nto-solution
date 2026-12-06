@@ -62,12 +62,16 @@ class PlannerNode(Node):
         return CancelResponse.ACCEPT
 
     def _on_map(self, msg: OccupancyGrid) -> None:
+        if msg.info.width == 0 or msg.info.height == 0 or msg.info.resolution <= 0.0:
+            return
         grid = GridData.from_ros_msg(msg)
         with self._lock:
             self._raw_map = grid
             self._rebuild_model_locked()
 
     def _on_costmap(self, msg: OccupancyGrid) -> None:
+        if msg.info.width == 0 or msg.info.height == 0 or msg.info.resolution <= 0.0:
+            return
         grid = GridData.from_ros_msg(msg)
         with self._lock:
             self._costmap = grid
@@ -107,7 +111,7 @@ class PlannerNode(Node):
             time.sleep(0.05)
 
         if map_model is None:
-            result.error_code = ComputePathToPose.Result.UNKNOWN
+            result.error_code = getattr(ComputePathToPose.Result, 'UNKNOWN', 1)
             result.error_msg = 'Map and costmap are not available yet.'
             goal_handle.abort()
             return result
@@ -121,7 +125,7 @@ class PlannerNode(Node):
         else:
             start_xy = self._lookup_robot_start()
             if start_xy is None:
-                result.error_code = ComputePathToPose.Result.TF_ERROR
+                result.error_code = getattr(ComputePathToPose.Result, 'TF_ERROR', 3)
                 result.error_msg = 'Could not resolve TF map -> base_footprint.'
                 goal_handle.abort()
                 return result
@@ -137,7 +141,7 @@ class PlannerNode(Node):
             map_model = self._map_model
         waypoints = plan_safe_path(map_model, start_xy, goal_xy, goal_yaw, sample_step=0.05)
         if not waypoints:
-            result.error_code = ComputePathToPose.Result.NO_VALID_PATH
+            result.error_code = getattr(ComputePathToPose.Result, 'NO_VALID_PATH', 9)
             result.error_msg = f'Failed to plan safe path from {start_xy} to {goal_xy}.'
             goal_handle.abort()
             return result
@@ -168,7 +172,7 @@ class PlannerNode(Node):
         )
 
         result.path = path
-        result.error_code = ComputePathToPose.Result.NONE
+        result.error_code = getattr(ComputePathToPose.Result, 'NONE', 0)
         result.error_msg = ''
         goal_handle.succeed()
         return result

@@ -206,29 +206,45 @@ class ArucoDetectorWrapper:
 
         self._cv2 = cv2
         aruco = cv2.aruco
-        if hasattr(aruco, 'getPredefinedDictionary'):
+        if hasattr(aruco, 'ArucoDetector') and hasattr(aruco, 'getPredefinedDictionary'):
             self._dict = aruco.getPredefinedDictionary(aruco.DICT_5X5_250)
-            params = aruco.DetectorParameters()
+            params = (
+                aruco.DetectorParameters()
+                if hasattr(aruco, 'DetectorParameters')
+                else aruco.DetectorParameters_create()
+            )
             self._configure_params(params, aruco)
             self._detector = aruco.ArucoDetector(self._dict, params)
             self._use_new_api = True
         else:
-            self._dict = aruco.Dictionary_get(aruco.DICT_5X5_250)
-            self._params = aruco.DetectorParameters_create()
+            self._dict = (
+                aruco.Dictionary_get(aruco.DICT_5X5_250)
+                if hasattr(aruco, 'Dictionary_get')
+                else aruco.getPredefinedDictionary(aruco.DICT_5X5_250)
+            )
+            self._params = (
+                aruco.DetectorParameters_create()
+                if hasattr(aruco, 'DetectorParameters_create')
+                else aruco.DetectorParameters()
+            )
             self._configure_params(self._params, aruco)
             self._use_new_api = False
 
     @staticmethod
     def _configure_params(params, aruco) -> None:
-        if hasattr(aruco, 'CORNER_REFINE_SUBPIX'):
+        if hasattr(aruco, 'CORNER_REFINE_SUBPIX') and hasattr(params, 'cornerRefinementMethod'):
             params.cornerRefinementMethod = aruco.CORNER_REFINE_SUBPIX
-        params.cornerRefinementWinSize = 5
-        params.cornerRefinementMaxIterations = 30
-        params.minMarkerPerimeterRate = 0.02
-        params.adaptiveThreshWinSizeMin = 3
-        params.adaptiveThreshWinSizeMax = 23
-        params.adaptiveThreshWinSizeStep = 10
-        params.adaptiveThreshConstant = 7.0
+        for attr, val in (
+            ('cornerRefinementWinSize', 5),
+            ('cornerRefinementMaxIterations', 30),
+            ('minMarkerPerimeterRate', 0.02),
+            ('adaptiveThreshWinSizeMin', 3),
+            ('adaptiveThreshWinSizeMax', 23),
+            ('adaptiveThreshWinSizeStep', 10),
+            ('adaptiveThreshConstant', 7.0),
+        ):
+            if hasattr(params, attr):
+                setattr(params, attr, val)
 
     def detect(
         self,

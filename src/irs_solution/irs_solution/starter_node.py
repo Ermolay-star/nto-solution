@@ -520,8 +520,9 @@ class StarterNode(Node):
                     fb.current_pose.pose.orientation.z = qz
                     fb.current_pose.pose.orientation.w = qw
                     fb.distance_remaining = controller.remaining_distance(pose)
-                    sec_i = int(elapsed)
-                    nsec_i = int((elapsed - sec_i) * 1e9)
+                    elapsed_pos = max(0.0, elapsed)
+                    sec_i = int(elapsed_pos)
+                    nsec_i = min(999_999_999, max(0, int((elapsed_pos - sec_i) * 1e9)))
                     fb.navigation_time = DurationMsg(sec=sec_i, nanosec=nsec_i)
                     goal_handle.publish_feedback(fb)
 
