@@ -25,7 +25,7 @@ from tf2_ros import TransformBroadcaster
 
 from .controller import ControlPhase, PathFollowerController
 from .localization import ArucoDetectorWrapper, PoseEstimator, StaticTransformGraph
-from .math_utils import quat_to_yaw, yaw_to_quat
+from .math_utils import quat_to_yaw, wrap_angle, yaw_to_quat
 from .planning import GridData
 
 
@@ -428,25 +428,58 @@ class StarterNode(Node):
                     break
                 time.sleep(0.05)
 
-            # 2) If global pose is unknown, rotate slowly in place (linear.x = 0) to detect ArUco.
-            # Also refresh via in-place scan if uncertainty grew large during a blind leg (Task 3).
+            # 2) Scan in place (linear.x = 0) until multiview bearing triangulation locks (>= 2 markers)
+            # or a full 360-degree sweep completes. Also refresh if covariance grew large (Task 3).
             with self._lock:
-                localized = self._estimator.localized
+                scan_ready = self._estimator.scan_ready
                 pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
-            if not localized:
-                self.get_logger().info('Searching for ArUco marker by rotating in place...')
+            if not scan_ready:
+                self.get_logger().info('Scanning in place for multiview ArUco localization...')
                 search_start = self._sim_now_sec()
-                while self._sim_now_sec() - search_start < 18.0:
+                while self._sim_now_sec() - search_start < 15.0:
                     with self._lock:
                         if self._cancel_requested or goal_handle.is_cancel_requested:
                             self._stop_robot_now()
                             goal_handle.canceled()
                             return result
-                        localized = self._estimator.localized
-                    if localized:
+                        scan_ready = self._estimator.scan_ready
+                        accum_ang = self._estimator.scan_angle_accum
+                    if scan_ready or accum_ang >= 2.0 * math.pi + 0.30:
                         break
-                    self._set_cmd(0.0, 0.45)
+                    self._set_cmd(0.0, 0.55)
                     time.sleep(0.02)
+
+                self._stop_robot_now()
+                with self._lock:
+                    scan_ready = self._estimator.scan_ready
+                    best_yaw = self._estimator._best_marker_odom_yaw
+
+                # If < 3 markers locked bearing triangulation, face best marker and settle
+                # stationary so elevation calibrates marker size and PnP averages cleanly.
+                if not scan_ready and best_yaw is not None:
+                    turn_start = self._sim_now_sec()
+                    while self._sim_now_sec() - turn_start < 3.5:
+                        with self._lock:
+                            if self._cancel_requested or goal_handle.is_cancel_requested:
+                                self._stop_robot_now()
+                                goal_handle.canceled()
+                                return result
+                            curr_oyaw = self._estimator.odom_pose[2]
+                        err_y = wrap_angle(best_yaw - curr_oyaw)
+                        if abs(err_y) <= 0.06:
+                            break
+                        self._set_cmd(0.0, math.copysign(min(0.6, max(0.18, 2.0 * abs(err_y))), err_y))
+                        time.sleep(0.02)
+                    self._stop_robot_now()
+                    if not self._wait_sim_duration(0.50):
+                        goal_handle.canceled()
+                        return result
+
+                with self._lock:
+                    if not self._estimator.scan_ready:
+                        self._estimator.finalize_scan(
+                            self._tf_graph.markers, self._K, self._D, self._is_free_world
+                        )
             elif pos_var > 0.04:
                 self.get_logger().info('High covariance before stage; scanning in place for ArUco...')
                 scan_start = self._sim_now_sec()
@@ -459,7 +492,7 @@ class StarterNode(Node):
                         pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
                     if pos_var <= 0.015:
                         break
-                    self._set_cmd(0.0, 0.45)
+                    self._set_cmd(0.0, 0.50)
                     time.sleep(0.02)
 
             # Stop and settle briefly to accumulate clean stationary marker detections.
