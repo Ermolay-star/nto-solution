@@ -255,9 +255,15 @@ def plan_safe_path(
 ) -> Optional[list[tuple[float, float, float]]]:
     """Plan an obstacle-free, smoothed, densely sampled path [(x, y, yaw), ...]."""
     res = _plan_with_model(map_model, start_xy, goal_xy, goal_yaw, sample_step)
-    if res is not None:
+    endpoints_ok = (
+        res is not None
+        and len(res) >= 1
+        and math.hypot(res[0][0] - start_xy[0], res[0][1] - start_xy[1]) <= 0.14
+        and math.hypot(res[-1][0] - goal_xy[0], res[-1][1] - goal_xy[1]) <= 0.14
+    )
+    if endpoints_ok:
         return res
-    # Fallback for tight passages or overly conservative costmap inflation.
+    # Fallback for tight passages or overly conservative costmap inflation near start/goal.
     if map_model._raw_map is not None or map_model._costmap is not None:
         relaxed = SafeMapModel(
             map_model._raw_map,
@@ -266,8 +272,10 @@ def plan_safe_path(
             hard_clearance=0.12,
             preferred_clearance=0.30,
         )
-        return _plan_with_model(relaxed, start_xy, goal_xy, goal_yaw, sample_step)
-    return None
+        res_relaxed = _plan_with_model(relaxed, start_xy, goal_xy, goal_yaw, sample_step)
+        if res_relaxed is not None:
+            return res_relaxed
+    return res
 
 
 def _plan_with_model(

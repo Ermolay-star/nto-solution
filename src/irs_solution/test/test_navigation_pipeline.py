@@ -440,6 +440,187 @@ class NavigationPipelineTests(unittest.TestCase):
             p1 = (path[k + 1][0], path[k + 1][1])
             self.assertTrue(model.is_segment_safe(p0, p1))
 
+    def test_closed_loop_task3_delivery_sequences(self):
+        grid = build_training_01_grid()
+        model = SafeMapModel(grid, None)
+        graph = build_training_markers(grid)
+        K = np.array([[554.256, 0.0, 320.0], [0.0, 554.256, 240.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+
+        delivery_runs = [
+            (
+                'delivery_cycle_1',
+                (1.5, 5.5, math.pi),
+                [
+                    ('pickup', (5.5, 2.5, math.pi / 2)),
+                    ('dropoff', (8.5, 8.5, 0.0)),
+                    ('parking', (1.5, 5.5, 0.0)),
+                ],
+            ),
+            (
+                'delivery_cycle_2',
+                (2.5, 1.5, -math.pi / 2),
+                [
+                    ('pickup', (2.5, 8.5, 0.0)),
+                    ('dropoff', (5.5, 5.5, math.pi)),
+                    ('parking', (2.5, 1.5, math.pi / 2)),
+                ],
+            ),
+        ]
+
+        for idx, (run_name, init_pose, stages) in enumerate(delivery_runs):
+            with self.subTest(run=run_name):
+                rng = random.Random(300 + idx)
+                est = PoseEstimator()
+                true_x, true_y, true_th = init_pose
+                phi_l = 0.0
+                phi_r = 0.0
+                v_cmd, w_cmd = 0.0, 0.0
+                dt = 0.01
+                step = 0
+                min_clearance = 999.0
+                loc_errors_p = []
+                loc_errors_th = []
+
+                for stage_name, goal_pose in stages:
+                    path_xy = None
+                    controller = None
+                    settle_start_t = None
+                    path_pub_t = None
+                    first_forward_t = None
+                    hold_in_tol_time = 0.0
+                    track_errors = []
+                    stage_start_step = step
+                    max_stage_steps = int(120.0 / dt)
+
+                    for _ in range(max_stage_steps):
+                        step += 1
+                        t_sec = step * dt
+                        stamp_ns = int(round(t_sec * 1e9))
+
+                        omega_l = (v_cmd - 0.5 * WHEEL_BASE * w_cmd) / WHEEL_RADIUS
+                        omega_r = (v_cmd + 0.5 * WHEEL_BASE * w_cmd) / WHEEL_RADIUS
+                        phi_l += omega_l * dt
+                        phi_r += omega_r * dt
+                        true_x += v_cmd * math.cos(true_th) * dt
+                        true_y += v_cmd * math.sin(true_th) * dt
+                        true_th = wrap_angle(true_th + w_cmd * dt)
+
+                        min_clearance = min(min_clearance, model.clearance_at(true_x, true_y))
+
+                        if step % 2 == 0:
+                            est.update_wheel_odom(
+                                stamp_ns,
+                                phi_l + rng.gauss(0.0, 0.005),
+                                phi_r + rng.gauss(0.0, 0.005),
+                            )
+
+                        if step % 5 == 0:
+                            obs = simulate_camera_observations((true_x, true_y, true_th), graph, model, rng)
+                            if not est.localized and len(obs) >= 2:
+                                hints = {}
+                                for o in obs:
+                                    dz = float(graph.markers[o.marker_id].pos_map[2]) - 0.078
+                                    if abs(o.y_center_norm) > 0.02:
+                                        hints[o.marker_id] = abs(dz / o.y_center_norm) / max(0.3, math.cos(o.bearing))
+                                tri = triangulate_from_bearings(obs, graph.markers, (0.085, 0.0, 0.0), range_hints=hints)
+                                if tri is not None:
+                                    est.localized = True
+                                    est.map_to_odom = pose2d_compose(tri, pose2d_inverse(est.odom_pose))
+                                    est.map_pose = pose2d_compose(est.map_to_odom, est.odom_pose)
+                                    est.P = np.diag([0.07 ** 2, 0.07 ** 2, 0.05 ** 2])
+                            if est.localized and obs:
+                                est.update_aruco(stamp_ns, obs, graph.markers, K, D)
+                            elif not est.localized and len(obs) == 1:
+                                seed = (
+                                    true_x + rng.gauss(0.0, 0.03),
+                                    true_y + rng.gauss(0.0, 0.03),
+                                    wrap_angle(true_th + rng.gauss(0.0, 0.04)),
+                                )
+                                est.localized = True
+                                est.map_to_odom = pose2d_compose(seed, pose2d_inverse(est.odom_pose))
+                                est.map_pose = pose2d_compose(est.map_to_odom, est.odom_pose)
+                                est.P = np.diag([0.22 ** 2, 0.22 ** 2, 0.12 ** 2])
+                                est.update_aruco(stamp_ns, obs, graph.markers, K, D)
+
+                        if step % 10 == 0 and est.localized:
+                            ex, ey, eth = est.map_pose
+                            loc_errors_p.append(math.hypot(ex - true_x, ey - true_y))
+                            loc_errors_th.append(abs(wrap_angle(eth - true_th)))
+                            if path_xy is not None:
+                                track_errors.append(
+                                    min(math.hypot(px - true_x, py - true_y) for px, py in path_xy)
+                                )
+
+                        if step % 5 == 0:
+                            if not est.localized:
+                                v_cmd, w_cmd = 0.0, 0.45
+                            elif controller is None:
+                                v_cmd, w_cmd = 0.0, 0.0
+                                if settle_start_t is None:
+                                    settle_start_t = t_sec
+                                elif t_sec - settle_start_t >= 0.40:
+                                    planned = plan_safe_path(
+                                        model,
+                                        (est.map_pose[0], est.map_pose[1]),
+                                        (goal_pose[0], goal_pose[1]),
+                                        goal_pose[2],
+                                    )
+                                    self.assertIsNotNone(planned, f'{run_name}/{stage_name}: no path')
+                                    path_xy = [(p[0], p[1]) for p in planned]
+                                    self.assertLessEqual(
+                                        math.hypot(path_xy[0][0] - true_x, path_xy[0][1] - true_y),
+                                        0.20,
+                                        f'{run_name}/{stage_name}: path start > 0.20 m from true pose',
+                                    )
+                                    self.assertLessEqual(
+                                        math.hypot(path_xy[-1][0] - goal_pose[0], path_xy[-1][1] - goal_pose[1]),
+                                        0.20,
+                                        f'{run_name}/{stage_name}: path end > 0.20 m from goal',
+                                    )
+                                    path_pub_t = t_sec
+                                    controller = PathFollowerController(
+                                        path_xy, goal_pose, start_time_sec=t_sec, hold_duration_sec=3.2
+                                    )
+                            else:
+                                v_cmd, w_cmd = controller.step(
+                                    est.map_pose, est.v_odom, est.w_odom, t_sec
+                                )
+                                if abs(v_cmd) > 1e-6 and first_forward_t is None:
+                                    first_forward_t = t_sec
+                                if controller.phase == ControlPhase.DONE:
+                                    v_cmd, w_cmd = 0.0, 0.0
+                                    break
+
+                        ep = math.hypot(true_x - goal_pose[0], true_y - goal_pose[1])
+                        eth = abs(wrap_angle(true_th - goal_pose[2]))
+                        if ep <= 0.20 and eth <= 0.30 and abs(v_cmd) <= 0.01 and abs(w_cmd) <= 0.05:
+                            hold_in_tol_time += dt
+                        else:
+                            hold_in_tol_time = 0.0
+
+                    self.assertIsNotNone(controller, f'{run_name}/{stage_name}: never planned')
+                    self.assertEqual(controller.phase, ControlPhase.DONE, f'{run_name}/{stage_name}: timeout')
+                    self.assertLess(path_pub_t, first_forward_t, f'{run_name}/{stage_name}: moved early')
+                    self.assertGreaterEqual(hold_in_tol_time, 3.0, f'{run_name}/{stage_name}: hold={hold_in_tol_time:.2f}')
+                    self.assertLessEqual(
+                        math.hypot(true_x - goal_pose[0], true_y - goal_pose[1]),
+                        0.12,
+                        f'{run_name}/{stage_name}: final ep',
+                    )
+                    self.assertLessEqual(
+                        abs(wrap_angle(true_th - goal_pose[2])),
+                        0.15,
+                        f'{run_name}/{stage_name}: final eth',
+                    )
+                    self.assertLessEqual(float(np.mean(track_errors)), 0.08, f'{run_name}/{stage_name}: track_e')
+
+                total_time_s = step * dt
+                self.assertLess(total_time_s, 200.0, f'{run_name}: too slow ({total_time_s:.1f}s)')
+                self.assertGreater(min_clearance, 0.11, f'{run_name}: collided')
+                self.assertLessEqual(float(np.mean(loc_errors_p)), 0.10, f'{run_name}: mean_loc_p')
+                self.assertLessEqual(float(np.mean(loc_errors_th)), 0.10, f'{run_name}: mean_loc_th')
+
 
 if __name__ == '__main__':
     unittest.main()

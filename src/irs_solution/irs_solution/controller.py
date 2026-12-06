@@ -45,6 +45,7 @@ class PathFollowerController:
         self.phase = ControlPhase.ALIGN_START
         self.progress_idx = 0
         self.hold_start_sec: Optional[float] = None
+        self._hold_motion_streak = 0
         self._last_cmd_v = 0.0
         self._last_cmd_w = 0.0
         self._last_step_sec = start_time_sec
@@ -152,22 +153,33 @@ class PathFollowerController:
         if self.phase == ControlPhase.HOLDING:
             self._last_cmd_v = 0.0
             self._last_cmd_w = 0.0
-            if allow_reapproach and d_goal > 0.10:
+            if allow_reapproach and d_goal > 0.12:
                 self.phase = ControlPhase.FINAL_APPROACH
                 self.hold_start_sec = None
+                self._hold_motion_streak = 0
                 return (0.0, 0.0)
-            if allow_reapproach and abs(yaw_err) > 0.16:
+            if allow_reapproach and abs(yaw_err) > 0.18:
                 self.phase = ControlPhase.FINAL_YAW
                 self.hold_start_sec = None
+                self._hold_motion_streak = 0
                 return (0.0, 0.0)
 
             if abs(v_odom) <= 0.009 and abs(w_odom) <= 0.04:
+                self._hold_motion_streak = 0
                 if self.hold_start_sec is None:
                     self.hold_start_sec = now_sec
                 elif now_sec - self.hold_start_sec >= self.hold_duration_sec:
                     self.phase = ControlPhase.DONE
             else:
-                self.hold_start_sec = None
+                # Debounce isolated encoder noise spikes once stationary hold has started.
+                if self.hold_start_sec is not None and abs(v_odom) <= 0.014 and abs(w_odom) <= 0.055:
+                    self._hold_motion_streak += 1
+                    if self._hold_motion_streak >= 3:
+                        self.hold_start_sec = None
+                        self._hold_motion_streak = 0
+                else:
+                    self.hold_start_sec = None
+                    self._hold_motion_streak = 0
             return (0.0, 0.0)
 
         if self.phase == ControlPhase.DONE:

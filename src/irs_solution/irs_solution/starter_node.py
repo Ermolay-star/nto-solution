@@ -61,6 +61,7 @@ class StarterNode(Node):
         self._desired_v = 0.0
         self._desired_w = 0.0
         self._goal_active = False
+        self._goal_seq = 0
         self._cancel_requested = False
 
         self._last_path_seq = 0
@@ -405,6 +406,8 @@ class StarterNode(Node):
     def _on_move(self, goal_handle):
         result = NavigateToPose.Result()
         with self._lock:
+            self._goal_seq += 1
+            my_goal_seq = self._goal_seq
             self._goal_active = True
             self._cancel_requested = False
             self._desired_v = 0.0
@@ -426,19 +429,35 @@ class StarterNode(Node):
                 time.sleep(0.05)
 
             # 2) If global pose is unknown, rotate slowly in place (linear.x = 0) to detect ArUco.
+            # Also refresh via in-place scan if uncertainty grew large during a blind leg (Task 3).
             with self._lock:
                 localized = self._estimator.localized
+                pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
             if not localized:
                 self.get_logger().info('Searching for ArUco marker by rotating in place...')
                 search_start = self._sim_now_sec()
                 while self._sim_now_sec() - search_start < 18.0:
                     with self._lock:
-                        if self._cancel_requested:
+                        if self._cancel_requested or goal_handle.is_cancel_requested:
                             self._stop_robot_now()
                             goal_handle.canceled()
                             return result
                         localized = self._estimator.localized
                     if localized:
+                        break
+                    self._set_cmd(0.0, 0.45)
+                    time.sleep(0.02)
+            elif pos_var > 0.04:
+                self.get_logger().info('High covariance before stage; scanning in place for ArUco...')
+                scan_start = self._sim_now_sec()
+                while self._sim_now_sec() - scan_start < 6.0:
+                    with self._lock:
+                        if self._cancel_requested or goal_handle.is_cancel_requested:
+                            self._stop_robot_now()
+                            goal_handle.canceled()
+                            return result
+                        pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
+                    if pos_var <= 0.015:
                         break
                     self._set_cmd(0.0, 0.45)
                     time.sleep(0.02)
@@ -532,13 +551,19 @@ class StarterNode(Node):
                 time.sleep(0.02)
 
             self._stop_robot_now()
+            with self._lock:
+                if self._goal_seq == my_goal_seq:
+                    self._goal_active = False
             result.error_msg = ''
             goal_handle.succeed()
             return result
         finally:
-            self._stop_robot_now()
             with self._lock:
-                self._goal_active = False
+                if self._goal_seq == my_goal_seq:
+                    self._goal_active = False
+                    self._desired_v = 0.0
+                    self._desired_w = 0.0
+            self._cmd_pub.publish(Twist())
 
 
 def main(args=None):
