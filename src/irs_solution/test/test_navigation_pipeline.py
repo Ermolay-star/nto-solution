@@ -270,6 +270,10 @@ class NavigationPipelineTests(unittest.TestCase):
             ('offset_and_yaw', (1.6, 5.35, 0.35), (5.5, 5.6, -0.25)),
             ('vertical_corridor_t1', (5.5, 1.5, -math.pi / 2), (5.5, 7.5, math.pi / 2)),
             ('corner_t2_check', (1.6, 2.5, 0.0), (5.5, 5.5, 0.0)),
+            ('t2_l_turn_pi_2', (2.5, 1.5, -math.pi / 2), (5.5, 2.5, math.pi / 2)),
+            ('t2_u_turn_around_wall', (2.5, 1.5, math.pi), (5.5, 1.5, -math.pi / 2)),
+            ('t2_multi_corner_s_curve', (2.5, 1.5, 0.3), (8.5, 8.5, math.pi)),
+            ('t2_reverse_corner_hidden', (8.4, 8.5, 0.0), (5.5, 5.5, -math.pi / 2)),
         ]
 
         for idx, (name, init_pose, goal_pose) in enumerate(scenarios):
@@ -288,11 +292,12 @@ class NavigationPipelineTests(unittest.TestCase):
                 controller = None
                 loc_errors_p = []
                 loc_errors_th = []
+                track_errors = []
                 min_clearance = 999.0
                 hold_in_tol_time = 0.0
                 first_forward_t = None
                 path_pub_t = None
-                max_time = 60.0 if 't2' not in name else 120.0
+                max_time = 180.0 if 't2' in name else 60.0
 
                 for step in range(int(max_time / dt)):
                     t_sec = step * dt
@@ -348,11 +353,14 @@ class NavigationPipelineTests(unittest.TestCase):
                             est.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.06 ** 2])
                             est.update_aruco(stamp_ns, obs, graph.markers, K, D)
 
-                    # Measure localization error at 10 Hz after localization.
+                    # Measure localization error and path-tracking error at 10 Hz after localization.
                     if step % 10 == 0 and est.localized:
                         ex, ey, eth = est.map_pose
                         loc_errors_p.append(math.hypot(ex - true_x, ey - true_y))
                         loc_errors_th.append(abs(wrap_angle(eth - true_th)))
+                        if path_xy is not None:
+                            d_path = min(math.hypot(px - true_x, py - true_y) for px, py in path_xy)
+                            track_errors.append(d_path)
 
                     # 20 Hz control loop.
                     if step % 5 == 0:
@@ -402,11 +410,35 @@ class NavigationPipelineTests(unittest.TestCase):
                 final_eth = abs(wrap_angle(true_th - goal_pose[2]))
                 mean_loc_p = float(np.mean(loc_errors_p))
                 mean_loc_th = float(np.mean(loc_errors_th))
+                mean_track_e = float(np.mean(track_errors)) if track_errors else 0.0
                 self.assertLessEqual(final_ep, 0.12, f'{name}: final ep={final_ep:.3f}')
                 self.assertLessEqual(final_eth, 0.15, f'{name}: final eth={final_eth:.3f}')
                 self.assertGreaterEqual(hold_in_tol_time, 2.0, f'{name}: hold={hold_in_tol_time:.2f}')
                 self.assertLessEqual(mean_loc_p, 0.10, f'{name}: mean_loc_p={mean_loc_p:.3f}')
                 self.assertLessEqual(mean_loc_th, 0.10, f'{name}: mean_loc_th={mean_loc_th:.3f}')
+                self.assertLessEqual(mean_track_e, 0.08, f'{name}: mean_track_e={mean_track_e:.3f}')
+
+    def test_planner_costmap_and_tight_fallback(self):
+        grid = build_training_01_grid()
+        # Simulate inflated costmap marking 0.25 m around walls as lethal (99), plus normal path.
+        fine_res = 0.20
+        h = int(12.0 / fine_res)
+        w = int(10.0 / fine_res)
+        cost_data = np.zeros((h, w), dtype=np.int16)
+        for r in range(h):
+            for c in range(w):
+                wx = (c + 0.5) * fine_res
+                wy = (r + 0.5) * fine_res
+                if grid.sample_world(wx, wy, 100) >= 65:
+                    cost_data[r, c] = 100
+        costmap = GridData(resolution=fine_res, width=w, height=h, origin_x=0.0, origin_y=0.0, data=cost_data)
+        model = SafeMapModel(grid, costmap)
+        path = plan_safe_path(model, (2.5, 1.5), (5.5, 2.5), math.pi / 2)
+        self.assertIsNotNone(path)
+        for k in range(len(path) - 1):
+            p0 = (path[k][0], path[k][1])
+            p1 = (path[k + 1][0], path[k + 1][1])
+            self.assertTrue(model.is_segment_safe(p0, p1))
 
 
 if __name__ == '__main__':

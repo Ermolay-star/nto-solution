@@ -412,7 +412,7 @@ class StarterNode(Node):
 
         try:
             # 1) Wait briefly for /simulation/ready and /clock.
-            wait_boot = time.monotonic() + 5.0
+            wait_boot = time.monotonic() + 15.0
             while time.monotonic() < wait_boot:
                 with self._lock:
                     ready = self._ready
@@ -431,7 +431,7 @@ class StarterNode(Node):
             if not localized:
                 self.get_logger().info('Searching for ArUco marker by rotating in place...')
                 search_start = self._sim_now_sec()
-                while self._sim_now_sec() - search_start < 16.0:
+                while self._sim_now_sec() - search_start < 18.0:
                     with self._lock:
                         if self._cancel_requested:
                             self._stop_robot_now()
@@ -440,12 +440,12 @@ class StarterNode(Node):
                         localized = self._estimator.localized
                     if localized:
                         break
-                    self._set_cmd(0.0, 0.55)
+                    self._set_cmd(0.0, 0.45)
                     time.sleep(0.02)
 
             # Stop and settle briefly to accumulate clean stationary marker detections.
             self._stop_robot_now()
-            if not self._wait_sim_duration(0.25):
+            if not self._wait_sim_duration(0.40):
                 goal_handle.canceled()
                 return result
 

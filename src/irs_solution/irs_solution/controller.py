@@ -82,14 +82,14 @@ class PathFollowerController:
         w_des = 0.0
 
         if self.phase == ControlPhase.ALIGN_START:
-            tx, ty, _ = self._find_lookahead(pose, lookahead=0.28)
+            tx, ty, _ = self._find_lookahead(pose, lookahead=0.22)
             if math.hypot(tx - x, ty - y) < 0.05:
                 tx, ty = gx, gy
             if math.hypot(tx - x, ty - y) < 0.035:
                 self.phase = ControlPhase.FINAL_YAW
             else:
                 alpha = wrap_angle(math.atan2(ty - y, tx - x) - th)
-                if abs(alpha) <= 0.22:
+                if abs(alpha) <= 0.20:
                     self.phase = ControlPhase.FOLLOW_PATH
                 else:
                     v_des = 0.0
@@ -97,21 +97,28 @@ class PathFollowerController:
 
         if self.phase == ControlPhase.FOLLOW_PATH:
             self._advance_progress(x, y)
-            if d_goal < 0.22 and self.progress_idx >= max(0, len(self.path) - 6):
+            d_rem = self.remaining_distance(pose)
+            if (
+                d_goal < 0.22
+                and d_rem < 0.26
+                and self.progress_idx >= max(0, len(self.path) - 6)
+            ):
                 self.phase = ControlPhase.FINAL_APPROACH
             else:
-                lx, ly, dist_l = self._find_lookahead(pose, lookahead=0.28)
-                d_rem = self.remaining_distance(pose)
+                upcoming_turn = self._upcoming_turn_angle(horizon_pts=9)
+                lookahead_dist = 0.17 if upcoming_turn > 0.30 else 0.24
+                lx, ly, dist_l = self._find_lookahead(pose, lookahead=lookahead_dist)
                 alpha = wrap_angle(math.atan2(ly - y, lx - x) - th)
-                if abs(alpha) > 0.70:
+                if abs(alpha) > 0.55:
                     v_des = 0.0
                     w_des = _p_turn(alpha, kp=2.2, max_w=1.1, min_w=0.15)
                 else:
                     kappa = 2.0 * math.sin(alpha) / max(0.10, dist_l)
                     v_brake = math.sqrt(2.0 * 0.40 * max(0.0, d_rem))
-                    turn_scale = max(0.0, 1.0 - abs(alpha) / 0.85)
-                    v_des = min(0.35, max(0.06, v_brake)) * turn_scale
-                    w_des = _clamp(v_des * kappa + 1.4 * alpha, -1.1, 1.1)
+                    turn_scale = max(0.0, 1.0 - abs(alpha) / 0.70)
+                    corner_cap = max(0.14, 0.35 * (1.0 - min(1.0, upcoming_turn / 1.45) * 0.55))
+                    v_des = min(corner_cap, max(0.06, v_brake)) * turn_scale
+                    w_des = _clamp(v_des * kappa + 1.5 * alpha, -1.1, 1.1)
 
         if self.phase == ControlPhase.FINAL_APPROACH:
             if d_goal <= 0.035:
@@ -154,7 +161,7 @@ class PathFollowerController:
                 self.hold_start_sec = None
                 return (0.0, 0.0)
 
-            if abs(v_odom) <= 0.012 and abs(w_odom) <= 0.04:
+            if abs(v_odom) <= 0.009 and abs(w_odom) <= 0.04:
                 if self.hold_start_sec is None:
                     self.hold_start_sec = now_sec
                 elif now_sec - self.hold_start_sec >= self.hold_duration_sec:
@@ -193,6 +200,27 @@ class PathFollowerController:
                 best_d2 = d2
                 best_idx = idx
         self.progress_idx = best_idx
+
+    def _upcoming_turn_angle(self, horizon_pts: int = 9) -> float:
+        n = len(self.path)
+        if self.progress_idx + 2 >= n:
+            return 0.0
+        end_idx = min(n - 1, self.progress_idx + horizon_pts)
+        base_dx = self.path[self.progress_idx + 1][0] - self.path[self.progress_idx][0]
+        base_dy = self.path[self.progress_idx + 1][1] - self.path[self.progress_idx][1]
+        if math.hypot(base_dx, base_dy) < 1e-6:
+            return 0.0
+        base_ang = math.atan2(base_dy, base_dx)
+        max_turn = 0.0
+        for idx in range(self.progress_idx + 1, end_idx):
+            dx = self.path[idx + 1][0] - self.path[idx][0]
+            dy = self.path[idx + 1][1] - self.path[idx][1]
+            if math.hypot(dx, dy) < 1e-6:
+                continue
+            turn = abs(wrap_angle(math.atan2(dy, dx) - base_ang))
+            if turn > max_turn:
+                max_turn = turn
+        return max_turn
 
     def _find_lookahead(self, pose: tuple[float, float, float], lookahead: float) -> tuple[float, float, float]:
         x, y, _ = pose

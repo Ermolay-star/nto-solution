@@ -625,8 +625,8 @@ class PoseEstimator:
                 [0.0, 0.0, 1.0],
             ], dtype=np.float64)
             moving = abs(dphi_l) > 0.012 or abs(dphi_r) > 0.012
-            sig_s = 0.015 * abs(ds) + (0.0003 if moving else 0.0)
-            sig_th = 0.025 * abs(dth) + 0.002 * abs(ds) + (0.0002 if moving else 0.0)
+            sig_s = 0.025 * abs(ds) + (0.0005 if moving else 0.0)
+            sig_th = 0.045 * abs(dth) + 0.008 * abs(ds) + (0.0004 if moving else 0.0)
             Q = np.diag([sig_s * sig_s, sig_s * sig_s, sig_th * sig_th])
             self.P = F @ self.P @ F.T + Q
             self.map_to_odom = pose2d_compose(self.map_pose, pose2d_inverse(self.odom_pose))
@@ -700,7 +700,10 @@ class PoseEstimator:
             )
             self.map_to_odom = pose2d_compose(avg_pose, pose2d_inverse(odom_at_img))
             self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
-            self.P = np.diag([0.04 ** 2, 0.04 ** 2, 0.05 ** 2]).astype(np.float64)
+            if len(valid_obs) >= 2:
+                self.P = np.diag([0.07 ** 2, 0.07 ** 2, 0.05 ** 2]).astype(np.float64)
+            else:
+                self.P = np.diag([0.22 ** 2, 0.22 ** 2, 0.12 ** 2]).astype(np.float64)
             self.localized = True
             return True
 
@@ -756,7 +759,7 @@ class PoseEstimator:
             sigma_b = 0.014 + 0.025 * abs(self.w_odom)
             R_b = np.array([[sigma_b * sigma_b]], dtype=np.float64)
             S_b = float((H_b @ P @ H_b.T + R_b)[0, 0])
-            if (innov_b * innov_b) / max(1e-9, S_b) < 16.0:
+            if (innov_b * innov_b) / max(1e-9, S_b) < 25.0:
                 K_b = (P @ H_b.T) / S_b
                 state = state + (K_b[:, 0] * innov_b)
                 state[2] = wrap_angle(float(state[2]))
@@ -799,7 +802,7 @@ class PoseEstimator:
                 sigma_d = max(0.05, 0.045 * d_meas * d_meas) + 0.05 * abs(self.v_odom)
                 R_d = np.array([[sigma_d * sigma_d]], dtype=np.float64)
                 S_d = float((H_d @ P @ H_d.T + R_d)[0, 0])
-                if (innov_d * innov_d) / max(1e-9, S_d) < 16.0:
+                if (innov_d * innov_d) / max(1e-9, S_d) < 25.0:
                     K_d = (P @ H_d.T) / S_d
                     state = state + (K_d[:, 0] * innov_d)
                     state[2] = wrap_angle(float(state[2]))
@@ -810,22 +813,24 @@ class PoseEstimator:
             # 3) Direct PnP pose consistency update when close & size well calibrated.
             if cands and self.size_estimator.sample_count >= 3 and cands[0][2] < 2.2:
                 # Choose candidate closest to current yaw with low tilt.
-                best_pose = min(
+                best_item = min(
                     cands,
                     key=lambda item: abs(wrap_angle(item[0][2] - float(state[2]))) + 2.0 * item[1],
-                )[0]
-                yaw_diff = wrap_angle(best_pose[2] - float(state[2]))
-                if abs(yaw_diff) < 0.45:
-                    H_y = np.array([[0.0, 0.0, 1.0]], dtype=np.float64)
-                    R_y = np.array([[0.10 ** 2]], dtype=np.float64)
-                    S_y = float((H_y @ P @ H_y.T + R_y)[0, 0])
-                    if (yaw_diff * yaw_diff) / max(1e-9, S_y) < 9.0:
-                        K_y = (P @ H_y.T) / S_y
-                        state = state + (K_y[:, 0] * yaw_diff)
-                        state[2] = wrap_angle(float(state[2]))
-                        I_KH = np.eye(3) - K_y @ H_y
-                        P = I_KH @ P @ I_KH.T + K_y @ R_y @ K_y.T
-                        updated_any = True
+                )
+                if best_item[1] < 0.35:
+                    best_pose = best_item[0]
+                    yaw_diff = wrap_angle(best_pose[2] - float(state[2]))
+                    if abs(yaw_diff) < 0.45:
+                        H_y = np.array([[0.0, 0.0, 1.0]], dtype=np.float64)
+                        R_y = np.array([[0.10 ** 2]], dtype=np.float64)
+                        S_y = float((H_y @ P @ H_y.T + R_y)[0, 0])
+                        if (yaw_diff * yaw_diff) / max(1e-9, S_y) < 9.0:
+                            K_y = (P @ H_y.T) / S_y
+                            state = state + (K_y[:, 0] * yaw_diff)
+                            state[2] = wrap_angle(float(state[2]))
+                            I_KH = np.eye(3) - K_y @ H_y
+                            P = I_KH @ P @ I_KH.T + K_y @ R_y @ K_y.T
+                            updated_any = True
 
         if updated_any:
             self.P = 0.5 * (P + P.T)

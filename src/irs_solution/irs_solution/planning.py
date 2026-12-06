@@ -102,9 +102,11 @@ class SafeMapModel:
         raw_map: Optional[GridData],
         costmap: Optional[GridData],
         planning_res: float = 0.05,
-        hard_clearance: float = 0.14,
-        preferred_clearance: float = 0.24,
+        hard_clearance: float = 0.145,
+        preferred_clearance: float = 0.42,
     ):
+        self._raw_map = raw_map
+        self._costmap = costmap
         self.planning_res = planning_res
         self.hard_clearance = hard_clearance
         self.preferred_clearance = preferred_clearance
@@ -160,12 +162,14 @@ class SafeMapModel:
             cost_norm = np.zeros((self.height, self.width), dtype=np.float64)
 
         self.raw_free = raw_free
-        self.dist_to_wall = _euclidean_distance_transform(raw_free, planning_res)
+        raw_dist = _euclidean_distance_transform(raw_free, planning_res)
+        # Subtract 0.5*res so distance is measured conservatively to cell edge, not center.
+        self.dist_to_wall = np.maximum(0.0, raw_dist - 0.5 * planning_res)
         # Hard-blocked if closer than hard_clearance to raw wall OR lethal in costmap.
         self.blocked = (self.dist_to_wall < hard_clearance) | cost_lethal
         # Extra penalty keeps trajectories away from walls / along corridor centerlines.
         wall_penalty = np.clip((preferred_clearance - self.dist_to_wall) / preferred_clearance, 0.0, 1.0)
-        self.traversal_penalty = 3.5 * wall_penalty + 0.8 * cost_norm
+        self.traversal_penalty = 4.0 * wall_penalty + 0.8 * cost_norm
 
     def world_to_cell(self, x: float, y: float) -> tuple[int, int]:
         col = int(math.floor((x - self.origin_x) / self.planning_res))
@@ -250,13 +254,36 @@ def plan_safe_path(
     sample_step: float = 0.05,
 ) -> Optional[list[tuple[float, float, float]]]:
     """Plan an obstacle-free, smoothed, densely sampled path [(x, y, yaw), ...]."""
+    res = _plan_with_model(map_model, start_xy, goal_xy, goal_yaw, sample_step)
+    if res is not None:
+        return res
+    # Fallback for tight passages or overly conservative costmap inflation.
+    if map_model._raw_map is not None or map_model._costmap is not None:
+        relaxed = SafeMapModel(
+            map_model._raw_map,
+            None if map_model._raw_map is not None else map_model._costmap,
+            planning_res=map_model.planning_res,
+            hard_clearance=0.12,
+            preferred_clearance=0.30,
+        )
+        return _plan_with_model(relaxed, start_xy, goal_xy, goal_yaw, sample_step)
+    return None
+
+
+def _plan_with_model(
+    map_model: SafeMapModel,
+    start_xy: tuple[float, float],
+    goal_xy: tuple[float, float],
+    goal_yaw: float,
+    sample_step: float,
+) -> Optional[list[tuple[float, float, float]]]:
     start_cell = map_model.nearest_safe_cell(start_xy[0], start_xy[1], max_radius_m=0.40)
     goal_cell = map_model.nearest_safe_cell(goal_xy[0], goal_xy[1], max_radius_m=0.40)
     if start_cell is None or goal_cell is None:
         return None
 
-    # Fast check for clean straight corridor (Task 1): stay >= preferred_clearance if possible.
-    if map_model.is_segment_safe(start_xy, goal_xy, min_clearance=0.20):
+    # Fast check for clean straight corridor (Task 1): stay >= 0.28 m from walls if possible.
+    if map_model.is_segment_safe(start_xy, goal_xy, min_clearance=0.28):
         waypoints = [start_xy, goal_xy]
         return _resample_waypoints(waypoints, goal_yaw, sample_step)
 
@@ -342,9 +369,10 @@ def plan_safe_path(
     if len(pts) >= 2 and not map_model.is_segment_safe(pts[-2], pts[-1]):
         pts[-1] = map_model.cell_to_world(*goal_cell)
 
-    # Safe string-pulling shortcutting while keeping >= 0.20 m clearance when available.
+    # Safe string-pulling shortcutting preserving corridor clearance, followed by corner smoothing.
     shortcut = _shortcut_path(map_model, pts)
-    return _resample_waypoints(shortcut, goal_yaw, sample_step)
+    smoothed = _smooth_corners(map_model, shortcut)
+    return _resample_waypoints(smoothed, goal_yaw, sample_step)
 
 
 def _shortcut_path(
@@ -352,22 +380,88 @@ def _shortcut_path(
 ) -> list[tuple[float, float]]:
     if len(pts) <= 2:
         return pts
+    clearances = [map_model.clearance_at(x, y) for x, y in pts]
     out = [pts[0]]
     i = 0
     while i < len(pts) - 1:
         chosen = i + 1
         for j in range(len(pts) - 1, i + 1, -1):
-            local_min = min(
-                map_model.clearance_at(*pts[i]),
-                map_model.clearance_at(*pts[j]),
-                0.20,
-            )
-            if map_model.is_segment_safe(pts[i], pts[j], min_clearance=max(0.0, local_min - 0.01)):
+            sub_min = min(clearances[i:j + 1])
+            req_c = max(0.0, min(sub_min - 0.01, 0.30))
+            if map_model.is_segment_safe(pts[i], pts[j], min_clearance=req_c):
                 chosen = j
                 break
         out.append(pts[chosen])
         i = chosen
     return out
+
+
+def _smooth_corners(
+    map_model: SafeMapModel, pts: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Insert local fillet anchors at sharp turns and apply safe Chaikin corner rounding."""
+    if len(pts) <= 2:
+        return pts
+
+    # 1) Insert approach/departure anchors around sharp corners so straightaways stay straight.
+    anchored: list[tuple[float, float]] = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        ax, ay = anchored[-1]
+        bx, by = pts[i]
+        cx, cy = pts[i + 1]
+        d_in = math.hypot(bx - ax, by - ay)
+        d_out = math.hypot(cx - bx, cy - by)
+        if d_in > 0.15 and d_out > 0.15:
+            ang_in = math.atan2(by - ay, bx - ax)
+            ang_out = math.atan2(cy - by, cx - bx)
+            turn = abs(wrap_angle(ang_out - ang_in))
+            if turn > 0.22:
+                arm_in = min(0.45, 0.42 * d_in)
+                arm_out = min(0.45, 0.42 * d_out)
+                p_in = (bx - arm_in * math.cos(ang_in), by - arm_in * math.sin(ang_in))
+                p_out = (bx + arm_out * math.cos(ang_out), by + arm_out * math.sin(ang_out))
+                if math.hypot(p_in[0] - ax, p_in[1] - ay) > 0.04:
+                    anchored.append(p_in)
+                anchored.append((bx, by))
+                if math.hypot(cx - p_out[0], cy - p_out[1]) > 0.04:
+                    anchored.append(p_out)
+                continue
+        anchored.append((bx, by))
+    anchored.append(pts[-1])
+
+    # 2) Two safe Chaikin passes, accepting each local corner rounding only if clearance holds.
+    curr = anchored
+    for _ in range(2):
+        if len(curr) <= 2:
+            break
+        nxt = [curr[0]]
+        for i in range(1, len(curr) - 1):
+            a = nxt[-1]
+            b = curr[i]
+            c = curr[i + 1]
+            q1 = (0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1])
+            q2 = (0.75 * b[0] + 0.25 * c[0], 0.75 * b[1] + 0.25 * c[1])
+            req_c = max(
+                0.0,
+                min(
+                    map_model.clearance_at(*a),
+                    map_model.clearance_at(*b),
+                    map_model.clearance_at(*c),
+                    0.28,
+                ) - 0.01,
+            )
+            if (
+                map_model.is_segment_safe(a, q1, min_clearance=req_c)
+                and map_model.is_segment_safe(q1, q2, min_clearance=req_c)
+                and map_model.is_segment_safe(q2, c, min_clearance=req_c)
+            ):
+                nxt.append(q1)
+                nxt.append(q2)
+            else:
+                nxt.append(b)
+        nxt.append(curr[-1])
+        curr = nxt
+    return curr
 
 
 def _resample_waypoints(
