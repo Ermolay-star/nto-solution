@@ -1,0 +1,205 @@
+"""Path following and precision stopping controller for differential-drive rover."""
+
+from enum import Enum
+import math
+from typing import Optional
+
+from .math_utils import wrap_angle
+
+
+class ControlPhase(str, Enum):
+    ALIGN_START = 'align_start'
+    FOLLOW_PATH = 'follow_path'
+    FINAL_APPROACH = 'final_approach'
+    FINAL_YAW = 'final_yaw'
+    HOLDING = 'holding'
+    DONE = 'done'
+
+
+def _clamp(val: float, low: float, high: float) -> float:
+    return max(low, min(high, val))
+
+
+def _p_turn(err: float, kp: float, max_w: float, min_w: float) -> float:
+    w = _clamp(kp * err, -max_w, max_w)
+    if abs(w) < min_w:
+        w = math.copysign(min_w, err)
+    return w
+
+
+class PathFollowerController:
+    """Tracks a dense 2D path and holds within strict endpoint tolerances."""
+
+    def __init__(
+        self,
+        path_xy: list[tuple[float, float]],
+        goal_pose: tuple[float, float, float],
+        start_time_sec: float,
+        hold_duration_sec: float = 3.2,
+    ):
+        self.path = path_xy if path_xy else [(goal_pose[0], goal_pose[1])]
+        self.goal_pose = goal_pose
+        self.start_time_sec = start_time_sec
+        self.hold_duration_sec = hold_duration_sec
+
+        self.phase = ControlPhase.ALIGN_START
+        self.progress_idx = 0
+        self.hold_start_sec: Optional[float] = None
+        self._last_cmd_v = 0.0
+        self._last_cmd_w = 0.0
+        self._last_step_sec = start_time_sec
+
+        # Precompute cumulative arc length remaining from each waypoint to end.
+        n = len(self.path)
+        self._rem_dist = [0.0] * n
+        for i in range(n - 2, -1, -1):
+            seg = math.hypot(self.path[i + 1][0] - self.path[i][0], self.path[i + 1][1] - self.path[i][1])
+            self._rem_dist[i] = self._rem_dist[i + 1] + seg
+
+    def remaining_distance(self, pose: tuple[float, float, float]) -> float:
+        x, y, _ = pose
+        px, py = self.path[self.progress_idx]
+        return self._rem_dist[self.progress_idx] + math.hypot(px - x, py - y)
+
+    def step(
+        self,
+        pose: tuple[float, float, float],
+        v_odom: float,
+        w_odom: float,
+        now_sec: float,
+        allow_reapproach: bool = True,
+    ) -> tuple[float, float]:
+        """Compute (linear.x, angular.z) command for current simulation time."""
+        dt = max(1e-3, min(0.2, now_sec - self._last_step_sec))
+        self._last_step_sec = now_sec
+
+        x, y, th = pose
+        gx, gy, gth = self.goal_pose
+        d_goal = math.hypot(gx - x, gy - y)
+        yaw_err = wrap_angle(gth - th)
+
+        v_des = 0.0
+        w_des = 0.0
+
+        if self.phase == ControlPhase.ALIGN_START:
+            tx, ty, _ = self._find_lookahead(pose, lookahead=0.28)
+            if math.hypot(tx - x, ty - y) < 0.05:
+                tx, ty = gx, gy
+            if math.hypot(tx - x, ty - y) < 0.035:
+                self.phase = ControlPhase.FINAL_YAW
+            else:
+                alpha = wrap_angle(math.atan2(ty - y, tx - x) - th)
+                if abs(alpha) <= 0.22:
+                    self.phase = ControlPhase.FOLLOW_PATH
+                else:
+                    v_des = 0.0
+                    w_des = _p_turn(alpha, kp=2.2, max_w=1.0, min_w=0.15)
+
+        if self.phase == ControlPhase.FOLLOW_PATH:
+            self._advance_progress(x, y)
+            if d_goal < 0.22 and self.progress_idx >= max(0, len(self.path) - 6):
+                self.phase = ControlPhase.FINAL_APPROACH
+            else:
+                lx, ly, dist_l = self._find_lookahead(pose, lookahead=0.28)
+                d_rem = self.remaining_distance(pose)
+                alpha = wrap_angle(math.atan2(ly - y, lx - x) - th)
+                if abs(alpha) > 0.70:
+                    v_des = 0.0
+                    w_des = _p_turn(alpha, kp=2.2, max_w=1.1, min_w=0.15)
+                else:
+                    kappa = 2.0 * math.sin(alpha) / max(0.10, dist_l)
+                    v_brake = math.sqrt(2.0 * 0.40 * max(0.0, d_rem))
+                    turn_scale = max(0.0, 1.0 - abs(alpha) / 0.85)
+                    v_des = min(0.35, max(0.06, v_brake)) * turn_scale
+                    w_des = _clamp(v_des * kappa + 1.4 * alpha, -1.1, 1.1)
+
+        if self.phase == ControlPhase.FINAL_APPROACH:
+            if d_goal <= 0.035:
+                self.phase = ControlPhase.FINAL_YAW
+            else:
+                alpha = wrap_angle(math.atan2(gy - y, gx - x) - th)
+                if abs(alpha) > 2.35 and d_goal < 0.16:
+                    alpha_back = wrap_angle(alpha - math.pi)
+                    v_des = -_clamp(1.0 * d_goal, 0.04, 0.12)
+                    w_des = _clamp(1.8 * alpha_back, -0.6, 0.6)
+                elif abs(alpha) > 0.30:
+                    v_des = 0.0
+                    w_des = _p_turn(alpha, kp=2.2, max_w=0.9, min_w=0.14)
+                else:
+                    v_des = _clamp(1.1 * d_goal, 0.04, 0.20)
+                    w_des = _clamp(2.2 * alpha, -0.9, 0.9)
+
+        if self.phase == ControlPhase.FINAL_YAW:
+            if d_goal > 0.08:
+                self.phase = ControlPhase.FINAL_APPROACH
+                return self.step(pose, v_odom, w_odom, now_sec, allow_reapproach)
+            if abs(yaw_err) <= 0.03:
+                self.phase = ControlPhase.HOLDING
+                self.hold_start_sec = None
+                self._last_cmd_v = 0.0
+                self._last_cmd_w = 0.0
+                return (0.0, 0.0)
+            v_des = 0.0
+            w_des = _p_turn(yaw_err, kp=2.0, max_w=0.9, min_w=0.12)
+
+        if self.phase == ControlPhase.HOLDING:
+            self._last_cmd_v = 0.0
+            self._last_cmd_w = 0.0
+            if allow_reapproach and d_goal > 0.10:
+                self.phase = ControlPhase.FINAL_APPROACH
+                self.hold_start_sec = None
+                return (0.0, 0.0)
+            if allow_reapproach and abs(yaw_err) > 0.16:
+                self.phase = ControlPhase.FINAL_YAW
+                self.hold_start_sec = None
+                return (0.0, 0.0)
+
+            if abs(v_odom) <= 0.012 and abs(w_odom) <= 0.04:
+                if self.hold_start_sec is None:
+                    self.hold_start_sec = now_sec
+                elif now_sec - self.hold_start_sec >= self.hold_duration_sec:
+                    self.phase = ControlPhase.DONE
+            else:
+                self.hold_start_sec = None
+            return (0.0, 0.0)
+
+        if self.phase == ControlPhase.DONE:
+            self._last_cmd_v = 0.0
+            self._last_cmd_w = 0.0
+            return (0.0, 0.0)
+
+        # Smooth acceleration limits to avoid wheel slip and camera blur.
+        max_dv_up = 0.55 * dt
+        max_dv_dn = 0.85 * dt
+        if v_des > self._last_cmd_v:
+            v_cmd = min(v_des, self._last_cmd_v + max_dv_up)
+        else:
+            v_cmd = max(v_des, self._last_cmd_v - max_dv_dn)
+
+        max_dw = 2.5 * dt
+        w_cmd = _clamp(w_des, self._last_cmd_w - max_dw, self._last_cmd_w + max_dw)
+
+        self._last_cmd_v = v_cmd
+        self._last_cmd_w = w_cmd
+        return (v_cmd, w_cmd)
+
+    def _advance_progress(self, x: float, y: float) -> None:
+        end_idx = min(len(self.path), self.progress_idx + 25)
+        best_idx = self.progress_idx
+        best_d2 = (self.path[best_idx][0] - x) ** 2 + (self.path[best_idx][1] - y) ** 2
+        for idx in range(self.progress_idx + 1, end_idx):
+            d2 = (self.path[idx][0] - x) ** 2 + (self.path[idx][1] - y) ** 2
+            if d2 <= best_d2:
+                best_d2 = d2
+                best_idx = idx
+        self.progress_idx = best_idx
+
+    def _find_lookahead(self, pose: tuple[float, float, float], lookahead: float) -> tuple[float, float, float]:
+        x, y, _ = pose
+        for idx in range(self.progress_idx, len(self.path)):
+            px, py = self.path[idx]
+            d = math.hypot(px - x, py - y)
+            if d >= lookahead:
+                return (px, py, d)
+        gx, gy = self.path[-1]
+        return (gx, gy, math.hypot(gx - x, gy - y))
