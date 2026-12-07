@@ -865,6 +865,183 @@ class NavigationPipelineTests(unittest.TestCase):
                                 f'Nested lock call {sub.func.attr} found inside `with self._lock:`',
                             )
 
+    def test_multiview_rejects_wall_occluded_alias_and_outliers(self):
+        """Multiview solver rejects occluded/outlier markers and resolves unknown small marker size."""
+        grid = build_training_01_grid()
+        model = SafeMapModel(grid, None)
+        graph = build_training_markers(grid)
+        K = np.array([[554.256, 0.0, 320.0], [0.0, 554.256, 240.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+
+        rng = random.Random(4242)
+        est = PoseEstimator()
+        est.set_range_transforms({'left': (0.08, 0.03, 0.0), 'right': (0.08, -0.03, 0.0)})
+        # Spawn at intersection (5.5, 5.5) with small 0.13m markers (vs 0.18m default) and inject outlier.
+        true_x, true_y, true_th = 5.5, 5.5, 0.2
+        phi_l, phi_r = 0.0, 0.0
+        dt = 0.01
+        w_cmd = 0.78
+
+        def ray_wall_dist(sx: float, sy: float, yaw: float) -> float:
+            d = 0.04
+            while d <= 1.50:
+                if not model.is_raw_free(sx + d * math.cos(yaw), sy + d * math.sin(yaw)):
+                    return d + rng.gauss(0.0, 0.005)
+                d += 0.04
+            return 2.5
+
+        for step in range(1, 900):
+            t_sec = step * dt
+            stamp_ns = int(round(t_sec * 1e9))
+            if not est.scan_ready:
+                phi_l += (-0.5 * WHEEL_BASE * w_cmd / WHEEL_RADIUS) * dt
+                phi_r += (0.5 * WHEEL_BASE * w_cmd / WHEEL_RADIUS) * dt
+                true_th = wrap_angle(true_th + w_cmd * dt)
+
+            if step % 2 == 0:
+                est.update_wheel_odom(
+                    stamp_ns,
+                    phi_l + rng.gauss(0.0, 0.005),
+                    phi_r + rng.gauss(0.0, 0.005),
+                )
+            if step % 5 == 0:
+                obs = simulate_camera_observations(
+                    (true_x, true_y, true_th), graph, model, rng, marker_size=0.13
+                )
+                # Inject false-positive wall-occluded detection of marker 15 (at y=11, far behind walls).
+                if step % 15 == 0 and 15 in graph.markers:
+                    obs.append(
+                        MarkerObservation(
+                            marker_id=15,
+                            corners_px=np.array([[300, 220], [340, 220], [340, 260], [300, 260]], dtype=np.float64),
+                            corners_norm=np.array([[-0.036, -0.036], [0.036, -0.036], [0.036, 0.036], [-0.036, 0.036]], dtype=np.float64),
+                            bearing=0.12,
+                            h_norm=0.072,
+                            y_center_norm=0.0,
+                        )
+                    )
+                rl = ray_wall_dist(true_x + 0.08 * math.cos(true_th), true_y + 0.08 * math.sin(true_th), true_th)
+                if obs:
+                    est.update_aruco(
+                        stamp_ns,
+                        obs,
+                        graph.markers,
+                        K,
+                        D,
+                        model.is_raw_free,
+                        latest_ranges={'left': rl, 'right': rl},
+                    )
+            if not est.scan_ready and est.scan_angle_accum >= 2.0 * math.pi + 0.15:
+                est.finalize_scan(graph.markers, K, D, model.is_raw_free)
+            if est.scan_ready and step > 450:
+                break
+
+        self.assertTrue(est.localized)
+        err_p = math.hypot(est.map_pose[0] - true_x, est.map_pose[1] - true_y)
+        err_th = abs(wrap_angle(est.map_pose[2] - true_th))
+        self.assertLessEqual(err_p, 0.08, f'Alias/outlier scan position error={err_p:.3f}')
+        self.assertLessEqual(err_th, 0.06, f'Alias/outlier scan yaw error={err_th:.3f}')
+
+    def test_corner_clearance_strictly_above_red_zone(self):
+        """Corner-smoothed Task 2 path and fallback must never enter <=0.14m obstacle red zone."""
+        grid = build_training_01_grid()
+        model = SafeMapModel(grid, None)
+        # Tight corner from near wall (2.60, 2.50) around (3.0, 5.0) / (2.0, 3.0) to (5.5, 5.5).
+        path = plan_safe_path(model, (2.60, 2.40), (5.5, 5.5), 0.0)
+        self.assertIsNotNone(path)
+        for px, py, _ in path:
+            # Verify exact geometric Euclidean distance to closest occupied cell edge is > 0.14 m.
+            gx = min(max(px, 2.0), 3.0) if py < 5.0 else px
+            _ = gx
+            self.assertGreater(model.clearance_at(px, py), 0.14, f'Point ({px:.3f},{py:.3f}) in red zone')
+
+    def test_closed_loop_task2_deadend_start_small_markers(self):
+        """Task 2 corner run starting facing a dead-end wall with unknown 0.13m markers."""
+        grid = build_training_01_grid()
+        model = SafeMapModel(grid, None)
+        graph = build_training_markers(grid)
+        K = np.array([[554.256, 0.0, 320.0], [0.0, 554.256, 240.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+
+        rng = random.Random(909)
+        est = PoseEstimator()
+        est.set_range_transforms({'left': (0.08, 0.03, 0.0), 'right': (0.08, -0.03, 0.0)})
+        # Spawn 1.65 m from East wall x=9.0 facing straight into the dead end (0 rad), corner goal at (5.5, 8.5, pi/2).
+        true_x, true_y, true_th = 7.35, 5.50, 0.0
+        goal_pose = (5.5, 8.5, math.pi / 2.0)
+        phi_l, phi_r = 0.0, 0.0
+        v_cmd, w_cmd = 0.0, 0.0
+        dt = 0.01
+        path_xy = None
+        controller = None
+        settle_t = None
+        path_pub_t = None
+        first_fwd_t = None
+        min_clearance = 999.0
+        hold_t = 0.0
+
+        for step in range(1, 18000):
+            t_sec = step * dt
+            stamp_ns = int(round(t_sec * 1e9))
+            phi_l += ((v_cmd - 0.5 * WHEEL_BASE * w_cmd) / WHEEL_RADIUS) * dt
+            phi_r += ((v_cmd + 0.5 * WHEEL_BASE * w_cmd) / WHEEL_RADIUS) * dt
+            true_x += v_cmd * math.cos(true_th) * dt
+            true_y += v_cmd * math.sin(true_th) * dt
+            true_th = wrap_angle(true_th + w_cmd * dt)
+            min_clearance = min(min_clearance, model.clearance_at(true_x, true_y))
+
+            if step % 2 == 0:
+                est.update_wheel_odom(stamp_ns, phi_l + rng.gauss(0.0, 0.005), phi_r + rng.gauss(0.0, 0.005))
+            if step % 5 == 0:
+                obs = simulate_camera_observations((true_x, true_y, true_th), graph, model, rng, marker_size=0.13)
+                d = 0.04
+                rl = 2.5
+                while d <= 1.50:
+                    if not model.is_raw_free(true_x + (0.08 + d) * math.cos(true_th), true_y + (0.08 + d) * math.sin(true_th)):
+                        rl = d
+                        break
+                    d += 0.04
+                if obs:
+                    est.update_aruco(stamp_ns, obs, graph.markers, K, D, model.is_raw_free, latest_ranges={'left': rl, 'right': rl})
+
+            if step % 5 == 0:
+                if not est.scan_ready:
+                    if est.scan_angle_accum < 2.0 * math.pi + 0.15:
+                        v_cmd, w_cmd = 0.0, 0.78
+                    else:
+                        v_cmd, w_cmd = 0.0, 0.0
+                        est.finalize_scan(graph.markers, K, D, model.is_raw_free)
+                elif controller is None:
+                    v_cmd, w_cmd = 0.0, 0.0
+                    if settle_t is None:
+                        settle_t = t_sec
+                    elif t_sec - settle_t >= 0.40:
+                        planned = plan_safe_path(model, est.map_pose[:2], goal_pose[:2], goal_pose[2])
+                        self.assertIsNotNone(planned)
+                        path_xy = [(p[0], p[1]) for p in planned]
+                        self.assertLessEqual(math.hypot(path_xy[0][0] - true_x, path_xy[0][1] - true_y), 0.15)
+                        path_pub_t = t_sec
+                        controller = PathFollowerController(path_xy, goal_pose, start_time_sec=t_sec, hold_duration_sec=3.2)
+                else:
+                    v_cmd, w_cmd = controller.step(est.map_pose, est.v_odom, est.w_odom, t_sec)
+                    if abs(v_cmd) > 1e-6 and first_fwd_t is None:
+                        first_fwd_t = t_sec
+                    if controller.phase == ControlPhase.DONE:
+                        break
+
+            ep = math.hypot(true_x - goal_pose[0], true_y - goal_pose[1])
+            eth = abs(wrap_angle(true_th - goal_pose[2]))
+            if ep <= 0.20 and eth <= 0.30 and abs(v_cmd) <= 0.01 and abs(w_cmd) <= 0.05:
+                hold_t += dt
+            else:
+                hold_t = 0.0
+
+        self.assertIsNotNone(controller)
+        self.assertEqual(controller.phase, ControlPhase.DONE)
+        self.assertLess(path_pub_t, first_fwd_t)
+        self.assertGreater(min_clearance, 0.14)
+        self.assertGreaterEqual(hold_t, 2.0)
+
 
 if __name__ == '__main__':
     unittest.main()

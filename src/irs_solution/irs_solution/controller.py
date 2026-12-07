@@ -129,7 +129,7 @@ class PathFollowerController:
                 self.phase = ControlPhase.FINAL_YAW
             else:
                 alpha = wrap_angle(math.atan2(gy - y, gx - x) - th)
-                if abs(alpha) > 2.35 and d_goal < 0.16:
+                if abs(alpha) > 2.35 and d_goal < 0.10:
                     alpha_back = wrap_angle(alpha - math.pi)
                     v_des = -_clamp(1.0 * d_goal, 0.04, 0.12)
                     w_des = _clamp(1.8 * alpha_back, -0.6, 0.6)
@@ -216,7 +216,7 @@ class PathFollowerController:
         return (v_cmd, w_cmd)
 
     def _advance_progress(self, x: float, y: float) -> None:
-        end_idx = min(len(self.path), self.progress_idx + 25)
+        end_idx = min(len(self.path), self.progress_idx + 16)
         best_idx = self.progress_idx
         best_d2 = (self.path[best_idx][0] - x) ** 2 + (self.path[best_idx][1] - y) ** 2
         for idx in range(self.progress_idx + 1, end_idx):

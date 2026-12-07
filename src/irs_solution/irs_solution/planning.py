@@ -102,7 +102,7 @@ class SafeMapModel:
         raw_map: Optional[GridData],
         costmap: Optional[GridData],
         planning_res: float = 0.05,
-        hard_clearance: float = 0.145,
+        hard_clearance: float = 0.155,
         preferred_clearance: float = 0.42,
     ):
         self._raw_map = raw_map
@@ -166,16 +166,16 @@ class SafeMapModel:
         self.raw_free = raw_free
         self.cost_already_inflated = cost_already_inflated
         raw_dist = _euclidean_distance_transform(raw_free, planning_res)
-        # Subtract 0.5*res so distance is measured conservatively to cell edge, not center.
-        self.dist_to_wall = np.maximum(0.0, raw_dist - 0.5 * planning_res)
+        # Subtract half pixel diagonal so chamfer EDT never overestimates corner clearance.
+        self.dist_to_wall = np.maximum(0.0, raw_dist - 0.5 * math.sqrt(2.0) * planning_res)
         if raw_map is not None:
             # Inflate raw /map by >= hard_clearance; avoid double inflation from pre-inflated costmap.
             # Keep unmapped lethal costmap cells only when far from raw /map walls.
             unmapped_lethal = cost_lethal & (self.dist_to_wall >= 0.45)
             self.blocked = (self.dist_to_wall < hard_clearance) | unmapped_lethal
         elif cost_already_inflated:
-            # Simulator costmap is already inflated; do not inflate a second time on top of it.
-            self.blocked = cost_lethal
+            # Simulator costmap is already inflated; block unknown (<0) and lethal (>=99) without double inflation.
+            self.blocked = (vals_c < 0) | cost_lethal
         else:
             self.blocked = (self.dist_to_wall < hard_clearance) | cost_lethal
         # Extra penalty keeps trajectories away from walls / along corridor centerlines.
@@ -280,7 +280,7 @@ def plan_safe_path(
             map_model._raw_map,
             None if map_model._raw_map is not None else map_model._costmap,
             planning_res=map_model.planning_res,
-            hard_clearance=0.14,
+            hard_clearance=0.145,
             preferred_clearance=0.32,
         )
         res_relaxed = _plan_with_model(relaxed, start_xy, goal_xy, goal_yaw, sample_step)

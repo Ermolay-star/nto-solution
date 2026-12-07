@@ -105,13 +105,15 @@ class PlannerNode(Node):
     def _on_plan(self, goal_handle):
         result = ComputePathToPose.Result()
 
-        # Wait briefly for map/costmap if node just booted.
+        # Wait briefly for raw /map (preferred over costmap-only) if node just booted.
         deadline = time.monotonic() + 3.0
+        raw_map_wait_deadline = time.monotonic() + 1.5
         map_model: Optional[SafeMapModel] = None
         while time.monotonic() < deadline:
             with self._lock:
                 map_model = self._map_model
-            if map_model is not None:
+                has_raw = self._raw_map is not None
+            if map_model is not None and (has_raw or time.monotonic() >= raw_map_wait_deadline):
                 break
             time.sleep(0.05)
 

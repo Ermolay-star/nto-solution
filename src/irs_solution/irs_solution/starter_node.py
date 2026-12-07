@@ -105,6 +105,7 @@ class StarterNode(Node):
         self._left_idx: Optional[int] = None
         self._right_idx: Optional[int] = None
         self._ranges: dict[str, float] = {}
+        self._range_frames: dict[str, str] = {}
 
         self._got_compressed = False
         self._raw_img_sub = None
@@ -259,6 +260,7 @@ class StarterNode(Node):
             self._ready = ready
             if not ready or (ready and not prev):
                 self._estimator.reset()
+                self._ranges.clear()
                 self._last_pub_ns = 0
                 self._ready_clock_start_ns = None
                 self._desired_v = 0.0
@@ -307,21 +309,19 @@ class StarterNode(Node):
             self._tf_graph.refresh_markers(self._is_free_world)
             self._update_camera_tf_locked()
 
-    def _update_camera_tf_locked(self) -> None:
-        if not self._camera_frame:
-            return
-        cam_frame = self._camera_frame.lstrip('/')
-        T_bc = self._tf_graph.lookup('base_footprint', cam_frame)
-        if T_bc is None:
+    def _lookup_static_locked(self, child_frame: str) -> Optional[np.ndarray]:
+        clean = child_frame.lstrip('/')
+        T = self._tf_graph.lookup('base_footprint', clean)
+        if T is None:
             try:
                 tf = self._tf_buffer.lookup_transform(
-                    'base_footprint', cam_frame, rclpy.time.Time()
+                    'base_footprint', clean, rclpy.time.Time()
                 )
                 t = tf.transform.translation
                 q = tf.transform.rotation
                 self._tf_graph.add_transform(
                     'base_footprint',
-                    cam_frame,
+                    clean,
                     float(t.x),
                     float(t.y),
                     float(t.z),
@@ -330,11 +330,33 @@ class StarterNode(Node):
                     float(q.z),
                     float(q.w),
                 )
-                T_bc = self._tf_graph.lookup('base_footprint', cam_frame)
+                T = self._tf_graph.lookup('base_footprint', clean)
             except Exception:
-                T_bc = None
-        if T_bc is not None:
-            self._estimator.set_camera_transform(T_bc)
+                T = None
+        return T
+
+    def _update_camera_tf_locked(self) -> None:
+        if self._camera_frame:
+            T_bc = self._lookup_static_locked(self._camera_frame)
+            if T_bc is not None:
+                self._estimator.set_camera_transform(T_bc)
+
+        range_tfs: dict[str, tuple[float, float, float]] = {}
+        for side, frame in self._range_frames.items():
+            if not frame:
+                continue
+            T_br = self._lookup_static_locked(frame)
+            if T_br is None:
+                continue
+            rx = float(T_br[0, 3])
+            ry = float(T_br[1, 3])
+            if abs(float(T_br[2, 0])) < 0.6:
+                ryaw = math.atan2(float(T_br[1, 0]), float(T_br[0, 0]))
+            else:
+                ryaw = math.atan2(float(T_br[1, 2]), float(T_br[0, 2]))
+            range_tfs[side] = (rx, ry, ryaw)
+        if range_tfs:
+            self._estimator.set_range_transforms(range_tfs)
 
     def _on_camera_info(self, message: CameraInfo) -> None:
         K = np.asarray(message.k, dtype=np.float64).reshape(3, 3)
@@ -379,12 +401,18 @@ class StarterNode(Node):
         if math.isfinite(val):
             with self._lock:
                 self._ranges['left'] = val
+                if message.header.frame_id and self._range_frames.get('left') != message.header.frame_id:
+                    self._range_frames['left'] = message.header.frame_id
+                    self._update_camera_tf_locked()
 
     def _on_right_range(self, message: Range) -> None:
         val = float(message.range)
         if math.isfinite(val):
             with self._lock:
                 self._ranges['right'] = val
+                if message.header.frame_id and self._range_frames.get('right') != message.header.frame_id:
+                    self._range_frames['right'] = message.header.frame_id
+                    self._update_camera_tf_locked()
 
     def _on_planned_path(self, message: Path) -> None:
         with self._lock:
@@ -446,8 +474,15 @@ class StarterNode(Node):
         with self._lock:
             if not self._tf_graph.markers:
                 return
+            ranges_snap = dict(self._ranges)
             self._estimator.update_aruco(
-                stamp_ns, observations, self._tf_graph.markers, K, D, self._is_free_world
+                stamp_ns,
+                observations,
+                self._tf_graph.markers,
+                K,
+                D,
+                self._is_free_world,
+                latest_ranges=ranges_snap,
             )
 
     def _publish_cmd_vel(self) -> None:
@@ -645,7 +680,7 @@ class StarterNode(Node):
                 break
             time.sleep(0.01)
 
-        if self._wait_sim_duration(0.25, my_goal_seq, goal_handle) is not None:
+        if self._wait_sim_duration(0.35, my_goal_seq, goal_handle) is not None:
             return None
         return plan_response.result.path
 
@@ -660,8 +695,9 @@ class StarterNode(Node):
             self._desired_w = 0.0
 
         try:
-            # 1) Wait for /simulation/ready=True, /clock>0, camera_info, markers, map, and joint_states.
+            # 1) Wait for /simulation/ready=True, /clock>0, camera_info, markers, /map, and joint_states.
             wait_boot = time.monotonic() + 30.0
+            raw_map_wait = time.monotonic() + 2.0
             boot_ok = False
             while time.monotonic() < wait_boot:
                 reason = self._check_interrupted(my_goal_seq, goal_handle)
@@ -669,10 +705,13 @@ class StarterNode(Node):
                     return self._finish_interrupted(reason, goal_handle, result)
                 with self._lock:
                     ready = self._ready
+                    has_map = self._map_grid is not None or (
+                        self._costmap_grid is not None and time.monotonic() >= raw_map_wait
+                    )
                     has_sensors = (
                         self._K is not None
                         and bool(self._tf_graph.markers)
-                        and (self._map_grid is not None or self._costmap_grid is not None)
+                        and has_map
                         and self._estimator.has_wheel_odom
                     )
                 if ready and has_sensors and self._sim_now_sec() > 0.0:
@@ -686,8 +725,7 @@ class StarterNode(Node):
                 goal_handle.abort()
                 return result
 
-            # 2) Scan in place (linear.x = 0) until multiview bearing triangulation locks (>= 3 markers)
-            # or a full 360-degree sweep completes. Also refresh if covariance grew large (Task 3).
+            # 2) Full 360-deg scan in place (linear.x = 0) to observe all markers and wall ranges.
             with self._lock:
                 scan_ready = self._estimator.scan_ready
                 pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
@@ -703,14 +741,14 @@ class StarterNode(Node):
                     now_s = self._sim_now_sec()
                     if now_s < search_start:
                         search_start = now_s
-                    if now_s - search_start >= 15.0:
+                    if now_s - search_start >= 14.0:
                         break
                     with self._lock:
                         scan_ready = self._estimator.scan_ready
                         accum_ang = self._estimator.scan_angle_accum
                     if scan_ready or accum_ang >= 2.0 * math.pi + 0.15:
                         break
-                    self._set_cmd(0.0, 0.55)
+                    self._set_cmd(0.0, 0.78)
                     time.sleep(0.02)
 
                 self._stop_robot_now()
@@ -735,10 +773,10 @@ class StarterNode(Node):
                         err_y = wrap_angle(best_yaw - curr_oyaw)
                         if abs(err_y) <= 0.06:
                             break
-                        self._set_cmd(0.0, math.copysign(min(0.6, max(0.18, 2.0 * abs(err_y))), err_y))
+                        self._set_cmd(0.0, math.copysign(min(0.78, max(0.18, 2.2 * abs(err_y))), err_y))
                         time.sleep(0.02)
                     self._stop_robot_now()
-                    reason = self._wait_sim_duration(0.35, my_goal_seq, goal_handle)
+                    reason = self._wait_sim_duration(0.45, my_goal_seq, goal_handle)
                     if reason is not None:
                         return self._finish_interrupted(reason, goal_handle, result)
 
@@ -750,10 +788,30 @@ class StarterNode(Node):
                         self._estimator.finalize_scan(
                             markers_snap, K_snap, D_snap, self._is_free_world
                         )
-            elif pos_var > 0.04:
+                    localized = self._estimator.localized
+
+                if not localized:
+                    # Fallback slower 360 sweep if fast sweep missed markers.
+                    slow_start = self._sim_now_sec()
+                    slow_wall = time.monotonic() + 25.0
+                    while time.monotonic() < slow_wall:
+                        reason = self._check_interrupted(my_goal_seq, goal_handle)
+                        if reason is not None:
+                            return self._finish_interrupted(reason, goal_handle, result)
+                        now_s = self._sim_now_sec()
+                        if now_s < slow_start:
+                            slow_start = now_s
+                        if now_s - slow_start >= 15.0:
+                            break
+                        with self._lock:
+                            if self._estimator.localized:
+                                break
+                        self._set_cmd(0.0, 0.45)
+                        time.sleep(0.02)
+            elif pos_var > 0.025:
                 self.get_logger().info('High covariance before stage; scanning in place for ArUco...')
                 scan_start = self._sim_now_sec()
-                scan_wall = time.monotonic() + 15.0
+                scan_wall = time.monotonic() + 20.0
                 while time.monotonic() < scan_wall:
                     reason = self._check_interrupted(my_goal_seq, goal_handle)
                     if reason is not None:
@@ -761,18 +819,18 @@ class StarterNode(Node):
                     now_s = self._sim_now_sec()
                     if now_s < scan_start:
                         scan_start = now_s
-                    if now_s - scan_start >= 6.0:
+                    if now_s - scan_start >= 8.8:
                         break
                     with self._lock:
                         pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
-                    if pos_var <= 0.015:
+                    if pos_var <= 0.012:
                         break
-                    self._set_cmd(0.0, 0.50)
+                    self._set_cmd(0.0, 0.72)
                     time.sleep(0.02)
 
-            # Stop and settle briefly to accumulate clean stationary marker detections.
+            # Stop and settle briefly to accumulate clean stationary marker detections before planning.
             self._stop_robot_now()
-            reason = self._wait_sim_duration(0.25, my_goal_seq, goal_handle)
+            reason = self._wait_sim_duration(0.40, my_goal_seq, goal_handle)
             if reason is not None:
                 return self._finish_interrupted(reason, goal_handle, result)
 
