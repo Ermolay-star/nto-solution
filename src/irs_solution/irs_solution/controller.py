@@ -35,17 +35,20 @@ class PathFollowerController:
         path_xy: list[tuple[float, float]],
         goal_pose: tuple[float, float, float],
         start_time_sec: float,
-        hold_duration_sec: float = 3.2,
+        hold_duration_sec: float = 3.3,
+        max_reapproaches: int = 3,
     ):
         self.path = path_xy if path_xy else [(goal_pose[0], goal_pose[1])]
         self.goal_pose = goal_pose
         self.start_time_sec = start_time_sec
         self.hold_duration_sec = hold_duration_sec
+        self._max_reapproaches = max_reapproaches
 
         self.phase = ControlPhase.ALIGN_START
         self.progress_idx = 0
         self.hold_start_sec: Optional[float] = None
         self._hold_motion_streak = 0
+        self._reapproach_count = 0
         self._last_cmd_v = 0.0
         self._last_cmd_w = 0.0
         self._last_step_sec = start_time_sec
@@ -122,7 +125,7 @@ class PathFollowerController:
                     w_des = _clamp(v_des * kappa + 1.5 * alpha, -1.1, 1.1)
 
         if self.phase == ControlPhase.FINAL_APPROACH:
-            if d_goal <= 0.035:
+            if d_goal <= 0.045:
                 self.phase = ControlPhase.FINAL_YAW
             else:
                 alpha = wrap_angle(math.atan2(gy - y, gx - x) - th)
@@ -138,33 +141,43 @@ class PathFollowerController:
                     w_des = _clamp(2.2 * alpha, -0.9, 0.9)
 
         if self.phase == ControlPhase.FINAL_YAW:
-            if d_goal > 0.08:
+            if d_goal > 0.09 and self._reapproach_count <= self._max_reapproaches:
                 self.phase = ControlPhase.FINAL_APPROACH
-                return self.step(pose, v_odom, w_odom, now_sec, allow_reapproach)
-            if abs(yaw_err) <= 0.03:
+                alpha = wrap_angle(math.atan2(gy - y, gx - x) - th)
+                if abs(alpha) > 0.30:
+                    v_des = 0.0
+                    w_des = _p_turn(alpha, kp=2.2, max_w=0.9, min_w=0.14)
+                else:
+                    v_des = _clamp(1.1 * d_goal, 0.04, 0.20)
+                    w_des = _clamp(2.2 * alpha, -0.9, 0.9)
+            elif abs(yaw_err) <= 0.04:
                 self.phase = ControlPhase.HOLDING
                 self.hold_start_sec = None
                 self._last_cmd_v = 0.0
                 self._last_cmd_w = 0.0
                 return (0.0, 0.0)
-            v_des = 0.0
-            w_des = _p_turn(yaw_err, kp=2.0, max_w=0.9, min_w=0.12)
+            else:
+                v_des = 0.0
+                w_des = _p_turn(yaw_err, kp=2.0, max_w=0.9, min_w=0.12)
 
         if self.phase == ControlPhase.HOLDING:
             self._last_cmd_v = 0.0
             self._last_cmd_w = 0.0
-            if allow_reapproach and d_goal > 0.12:
-                self.phase = ControlPhase.FINAL_APPROACH
-                self.hold_start_sec = None
-                self._hold_motion_streak = 0
-                return (0.0, 0.0)
-            if allow_reapproach and abs(yaw_err) > 0.18:
-                self.phase = ControlPhase.FINAL_YAW
-                self.hold_start_sec = None
-                self._hold_motion_streak = 0
-                return (0.0, 0.0)
+            if allow_reapproach and self._reapproach_count < self._max_reapproaches:
+                if d_goal > 0.12:
+                    self._reapproach_count += 1
+                    self.phase = ControlPhase.FINAL_APPROACH
+                    self.hold_start_sec = None
+                    self._hold_motion_streak = 0
+                    return (0.0, 0.0)
+                if abs(yaw_err) > 0.18:
+                    self._reapproach_count += 1
+                    self.phase = ControlPhase.FINAL_YAW
+                    self.hold_start_sec = None
+                    self._hold_motion_streak = 0
+                    return (0.0, 0.0)
 
-            if abs(v_odom) <= 0.009 and abs(w_odom) <= 0.04:
+            if abs(v_odom) <= 0.008 and abs(w_odom) <= 0.035:
                 self._hold_motion_streak = 0
                 if self.hold_start_sec is None:
                     self.hold_start_sec = now_sec

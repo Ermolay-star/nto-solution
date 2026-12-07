@@ -1,5 +1,6 @@
 """ROS 2 path planning action server (/compute_path_to_pose) and /planned_path publisher."""
 
+import math
 import threading
 import time
 from typing import Optional
@@ -64,6 +65,8 @@ class PlannerNode(Node):
     def _on_map(self, msg: OccupancyGrid) -> None:
         if msg.info.width == 0 or msg.info.height == 0 or msg.info.resolution <= 0.0:
             return
+        if len(msg.data) != int(msg.info.width) * int(msg.info.height):
+            return
         grid = GridData.from_ros_msg(msg)
         with self._lock:
             self._raw_map = grid
@@ -71,6 +74,8 @@ class PlannerNode(Node):
 
     def _on_costmap(self, msg: OccupancyGrid) -> None:
         if msg.info.width == 0 or msg.info.height == 0 or msg.info.resolution <= 0.0:
+            return
+        if len(msg.data) != int(msg.info.width) * int(msg.info.height):
             return
         grid = GridData.from_ros_msg(msg)
         with self._lock:
@@ -136,6 +141,17 @@ class PlannerNode(Node):
         goal_yaw = quat_to_yaw(
             float(goal_ori.x), float(goal_ori.y), float(goal_ori.z), float(goal_ori.w)
         )
+        if not (
+            math.isfinite(start_xy[0])
+            and math.isfinite(start_xy[1])
+            and math.isfinite(goal_xy[0])
+            and math.isfinite(goal_xy[1])
+            and math.isfinite(goal_yaw)
+        ):
+            result.error_code = getattr(ComputePathToPose.Result, 'NO_VALID_PATH', 9)
+            result.error_msg = 'Non-finite start or goal pose.'
+            goal_handle.abort()
+            return result
 
         with self._lock:
             map_model = self._map_model
@@ -146,7 +162,12 @@ class PlannerNode(Node):
             goal_handle.abort()
             return result
 
-        stamp = self.get_clock().now().to_msg()
+        clock_deadline = time.monotonic() + 2.0
+        now_time = self.get_clock().now()
+        while now_time.nanoseconds <= 0 and rclpy.ok() and time.monotonic() < clock_deadline:
+            time.sleep(0.02)
+            now_time = self.get_clock().now()
+        stamp = now_time.to_msg()
         path = Path()
         path.header.stamp = stamp
         path.header.frame_id = 'map'
@@ -188,9 +209,16 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        executor.shutdown()
-        node.destroy_node()
-        rclpy.shutdown()
+        try:
+            executor.shutdown()
+        except Exception:
+            pass
+        try:
+            node.destroy_node()
+        except Exception:
+            pass
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

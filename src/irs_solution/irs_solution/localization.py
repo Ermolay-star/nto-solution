@@ -92,11 +92,11 @@ class StaticTransformGraph:
 
     def refresh_markers(self, is_free_fn: Optional[Callable[[float, float], bool]] = None) -> None:
         """Canonicalize all known aruco_map_<id> transforms to OpenCV marker axes."""
-        for child_map in list(self._edges.get('map', {}).keys()):
-            if child_map.startswith('aruco_map_'):
+        for frame_name in list(self._edges.keys()):
+            if frame_name.startswith('aruco_map_'):
                 try:
-                    mid = int(child_map.split('aruco_map_', 1)[1])
-                    T_map = self.lookup('map', child_map)
+                    mid = int(frame_name.split('aruco_map_', 1)[1])
+                    T_map = self.lookup('map', frame_name)
                     if T_map is not None:
                         self.raw_markers[mid] = T_map
                 except ValueError:
@@ -250,14 +250,30 @@ class ArucoDetectorWrapper:
         for attr, val in (
             ('cornerRefinementWinSize', 5),
             ('cornerRefinementMaxIterations', 30),
-            ('minMarkerPerimeterRate', 0.022),
-            ('adaptiveThreshWinSizeMin', 3),
-            ('adaptiveThreshWinSizeMax', 23),
-            ('adaptiveThreshWinSizeStep', 5),
+            ('minMarkerPerimeterRate', 0.018),
+            ('adaptiveThreshWinSizeMin', 5),
+            ('adaptiveThreshWinSizeMax', 29),
+            ('adaptiveThreshWinSizeStep', 6),
             ('adaptiveThreshConstant', 7.0),
+            ('errorCorrectionRate', 0.6),
         ):
             if hasattr(params, attr):
                 setattr(params, attr, val)
+
+    @staticmethod
+    def _merge_detections(corners, ids, merged: dict[int, np.ndarray]) -> None:
+        if ids is None or corners is None:
+            return
+        flat_ids = np.asarray(ids).reshape(-1)
+        for idx, mid_val in enumerate(flat_ids):
+            if idx >= len(corners):
+                break
+            mid = int(mid_val)
+            if mid in merged:
+                continue
+            pts = np.asarray(corners[idx], dtype=np.float64).reshape(4, 2)
+            if np.all(np.isfinite(pts)):
+                merged[mid] = pts
 
     def detect(
         self,
@@ -266,32 +282,38 @@ class ArucoDetectorWrapper:
         D: np.ndarray,
     ) -> list[MarkerObservation]:
         """Detect markers and return undistorted observations."""
+        if image_bgr is None or image_bgr.size == 0:
+            return []
         cv2 = self._cv2
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
 
-        corners, ids = self._run_detect(gray)
         merged: dict[int, np.ndarray] = {}
-        if ids is not None:
-            for idx, marker_id_arr in enumerate(ids):
-                merged[int(marker_id_arr[0])] = np.asarray(corners[idx], dtype=np.float64).reshape(4, 2)
+        corners, ids = self._run_detect(gray)
+        self._merge_detections(corners, ids, merged)
 
         if len(merged) < 2:
             blurred = cv2.GaussianBlur(gray, (3, 3), 0.75)
             b_corners, b_ids = self._run_detect(blurred)
-            if b_ids is not None:
-                for idx, marker_id_arr in enumerate(b_ids):
-                    mid = int(marker_id_arr[0])
-                    if mid not in merged:
-                        merged[mid] = np.asarray(b_corners[idx], dtype=np.float64).reshape(4, 2)
+            self._merge_detections(b_corners, b_ids, merged)
+
+        if not merged:
+            blurred5 = cv2.GaussianBlur(gray, (5, 5), 1.1)
+            b5_corners, b5_ids = self._run_detect(blurred5)
+            self._merge_detections(b5_corners, b5_ids, merged)
 
         if not merged:
             return []
 
         observations: list[MarkerObservation] = []
         for marker_id, pts_px in merged.items():
-            pts_norm = cv2.undistortPoints(
-                pts_px.reshape(-1, 1, 2), K, D
-            ).reshape(4, 2)
+            try:
+                pts_norm = cv2.undistortPoints(
+                    pts_px.reshape(-1, 1, 2), K, D
+                ).reshape(4, 2)
+            except cv2.error:
+                continue
+            if not np.all(np.isfinite(pts_norm)):
+                continue
 
             x_center = float(np.mean(pts_norm[:, 0]))
             ys_sorted = np.sort(pts_norm[:, 1])
@@ -347,8 +369,15 @@ class MarkerSizeEstimator:
     def update_from_elevation(
         self, h_norm: float, y_center_norm: float, z_marker: float, z_cam: float
     ) -> None:
+        if not (
+            math.isfinite(h_norm)
+            and math.isfinite(y_center_norm)
+            and math.isfinite(z_marker)
+            and math.isfinite(z_cam)
+        ):
+            return
         dz = z_marker - z_cam
-        if abs(dz) < 0.025 or abs(y_center_norm) < 0.035 or h_norm < 0.025:
+        if abs(dz) < 0.025 or abs(y_center_norm) < 0.020 or h_norm < 0.020:
             return
         # In optical frame (+Y down), marker above camera gives y_center_norm < 0.
         if dz * (-y_center_norm) <= 0.0:
@@ -358,7 +387,9 @@ class MarkerSizeEstimator:
             self._elev_samples.append(s_est)
 
     def update_from_known_depth(self, h_norm: float, depth: float) -> None:
-        if h_norm < 0.025 or depth < 0.25 or depth > 6.0:
+        if not (math.isfinite(h_norm) and math.isfinite(depth)):
+            return
+        if h_norm < 0.020 or depth < 0.25 or depth > 6.5:
             return
         s_est = depth * h_norm
         if 0.05 <= s_est <= 0.40:
@@ -436,7 +467,17 @@ def solve_pnp_candidates(
     ], dtype=np.float32)
     img_pts = np.asarray(corners_px, dtype=np.float32).reshape(4, 1, 2)
 
-    rt_pairs: list[tuple[np.ndarray, np.ndarray]] = []
+    pts2d = np.asarray(corners_px, dtype=np.float64).reshape(4, 2)
+    if not np.all(np.isfinite(pts2d)):
+        return []
+    diag_px = max(
+        float(np.linalg.norm(pts2d[0] - pts2d[2])),
+        float(np.linalg.norm(pts2d[1] - pts2d[3])),
+    )
+    if diag_px < 4.0:
+        return []
+
+    rt_pairs: list[tuple[np.ndarray, np.ndarray, float]] = []
     try:
         import cv2
 
@@ -446,20 +487,33 @@ def solve_pnp_candidates(
             )
             if retval:
                 for rvec, tvec in zip(rvecs, tvecs):
+                    if not (np.all(np.isfinite(rvec)) and np.all(np.isfinite(tvec))):
+                        continue
                     R_cm, _ = cv2.Rodrigues(rvec)
-                    rt_pairs.append((R_cm, np.asarray(tvec, dtype=np.float64).reshape(3)))
+                    t_arr = np.asarray(tvec, dtype=np.float64).reshape(3)
+                    proj, _ = cv2.projectPoints(obj_pts, rvec, tvec, K, D)
+                    proj_2d = np.asarray(proj, dtype=np.float64).reshape(4, 2)
+                    if not np.all(np.isfinite(proj_2d)):
+                        continue
+                    reproj_err = math.sqrt(
+                        float(np.mean(np.sum((proj_2d - pts2d) ** 2, axis=1)))
+                    )
+                    if reproj_err > max(5.0, 0.12 * diag_px):
+                        continue
+                    rt_pairs.append((R_cm, t_arr, reproj_err))
         except cv2.error:
             pass
     except ImportError:
-        rt_pairs = _homography_pnp_fallback(corners_px, marker_size, K)
+        for R_cm, t_arr in _homography_pnp_fallback(corners_px, marker_size, K):
+            rt_pairs.append((R_cm, t_arr, 0.0))
 
     if not rt_pairs:
         return []
 
     T_cam_base = invert_transform_matrix(T_base_cam)
     candidates: list[tuple[tuple[float, float, float], float, float]] = []
-    for R_cm, t in rt_pairs:
-        if float(t[2]) <= 0.05:
+    for R_cm, t, reproj_err in rt_pairs:
+        if not np.all(np.isfinite(t)) or float(t[2]) <= 0.08 or float(t[2]) > 10.0:
             continue
         T_cam_marker = np.eye(4, dtype=np.float64)
         T_cam_marker[:3, :3] = R_cm
@@ -470,10 +524,15 @@ def solve_pnp_candidates(
 
         roll, pitch, yaw = rot_to_rpy(T_map_base[:3, :3])
         z_base = float(T_map_base[2, 3])
-        # Penalize out-of-plane roll/pitch and non-zero ground height.
-        tilt_score = abs(roll) + abs(pitch) + 2.0 * abs(z_base)
+        # Reject inverted / out-of-plane solutions on flat ground.
+        if abs(roll) > 0.55 or abs(pitch) > 0.55 or abs(z_base) > 0.35:
+            continue
+        px, py = float(T_map_base[0, 3]), float(T_map_base[1, 3])
+        if not (math.isfinite(px) and math.isfinite(py) and math.isfinite(yaw)):
+            continue
+        tilt_score = abs(roll) + abs(pitch) + 2.0 * abs(z_base) + 0.03 * reproj_err
         depth_horiz = math.hypot(float(t[0]), float(t[2]))
-        pose2d = (float(T_map_base[0, 3]), float(T_map_base[1, 3]), wrap_angle(yaw))
+        pose2d = (px, py, wrap_angle(yaw))
         candidates.append((pose2d, tilt_score, depth_horiz))
 
     candidates.sort(key=lambda item: item[1])
@@ -547,12 +606,16 @@ def triangulate_from_bearings(
             return None
         H = np.asarray(H_rows, dtype=np.float64)
         res = np.asarray(r_vals, dtype=np.float64)
-        W = np.diag(w_vals)
-        A = H.T @ W @ H + 1e-4 * np.eye(3)
-        b = H.T @ W @ res
+        w_arr = np.asarray(w_vals, dtype=np.float64)
+        HTW = H.T * w_arr
+        info_mat = HTW @ H
+        A = info_mat + 1e-4 * np.eye(3)
+        b = HTW @ res
         try:
             delta = np.linalg.solve(A, b)
         except np.linalg.LinAlgError:
+            return None
+        if not np.all(np.isfinite(delta)):
             return None
         state[0] += float(delta[0])
         state[1] += float(delta[1])
@@ -562,7 +625,7 @@ def triangulate_from_bearings(
 
     # Reject poorly conditioned (e.g. collinear) solutions when no range hints exist.
     if not range_hints:
-        eigs = np.linalg.eigvalsh(H.T @ W @ H)
+        eigs = np.linalg.eigvalsh(info_mat)
         if float(np.min(eigs)) < 20.0:
             return None
 
@@ -639,8 +702,7 @@ def solve_multiview_bearings(
 
     for init_m2o in seed_m2o:
         state = np.array(init_m2o, dtype=np.float64)
-        H_b_final = None
-        W_b_final = None
+        info_b_final: Optional[np.ndarray] = None
 
         for _ in range(25):
             mx, my, mth = float(state[0]), float(state[1]), float(state[2])
@@ -698,15 +760,20 @@ def solve_multiview_bearings(
                 break
             H = np.asarray(H_rows, dtype=np.float64)
             res = np.asarray(r_vals, dtype=np.float64)
-            W = np.diag(w_vals)
-            H_b_final = np.asarray(H_b_rows, dtype=np.float64)
-            W_b_final = np.diag(w_b_vals)
+            w_arr = np.asarray(w_vals, dtype=np.float64)
+            HTW = H.T * w_arr
 
-            A = H.T @ W @ H + 1e-3 * np.eye(3)
-            b = H.T @ W @ res
+            H_b_arr = np.asarray(H_b_rows, dtype=np.float64)
+            w_b_arr = np.asarray(w_b_vals, dtype=np.float64)
+            info_b_final = (H_b_arr.T * w_b_arr) @ H_b_arr
+
+            A = HTW @ H + 1e-3 * np.eye(3)
+            b = HTW @ res
             try:
                 delta = np.linalg.solve(A, b)
             except np.linalg.LinAlgError:
+                break
+            if not np.all(np.isfinite(delta)):
                 break
             # Clamp step for stability.
             step_pos = math.hypot(float(delta[0]), float(delta[1]))
@@ -721,15 +788,15 @@ def solve_multiview_bearings(
             if np.linalg.norm(delta) < 1e-4:
                 break
 
-        if H_b_final is None or W_b_final is None:
+        if info_b_final is None or not np.all(np.isfinite(info_b_final)):
             continue
 
-        eigs_b = np.linalg.eigvalsh(H_b_final.T @ W_b_final @ H_b_final)
+        eigs_b = np.linalg.eigvalsh(info_b_final)
         min_eig_b = float(np.min(eigs_b))
         # Compute actual 2D positional uncertainty (m) from the bearing Fisher information matrix.
         try:
-            cov3 = np.linalg.inv(H_b_final.T @ W_b_final @ H_b_final + 1e-6 * np.eye(3))
-            pos_std = math.sqrt(float(np.max(np.linalg.eigvalsh(cov3[:2, :2]))))
+            cov3 = np.linalg.inv(info_b_final + 1e-6 * np.eye(3))
+            pos_std = math.sqrt(max(0.0, float(np.max(np.linalg.eigvalsh(cov3[:2, :2])))))
         except np.linalg.LinAlgError:
             pos_std = 999.0
         if not use_range_hints and (len(distinct_ids) < 3 or pos_std > 0.06 or min_eig_b < 50.0):
@@ -804,10 +871,16 @@ class PoseEstimator:
         self._wheel_history: deque[tuple[int, float, float]] = deque(maxlen=50)
         self._init_samples: list[tuple[tuple[float, float, float], tuple[float, float, float]]] = []
         self._scan_frames: list[tuple[tuple[float, float, float], float, list[MarkerObservation], list[tuple[float, float, float]], dict[int, float]]] = []
+        self._scan_distinct_ids: set[int] = set()
+        self._last_scan_yaw: Optional[float] = None
         self._best_marker_odom_yaw: Optional[float] = None
         self._best_marker_h: float = 0.0
         self._mismatch_streak = 0
         self._gate_reject_streak = 0
+
+    @property
+    def has_wheel_odom(self) -> bool:
+        return self._prev_wheel_pos is not None
 
     def set_camera_transform(self, T_base_cam: np.ndarray) -> None:
         self.T_base_cam = T_base_cam.copy()
@@ -826,6 +899,8 @@ class PoseEstimator:
 
     def update_wheel_odom(self, stamp_ns: int, left_pos: float, right_pos: float) -> None:
         """Integrate differential-drive encoder increments into odom and EKF state."""
+        if not (math.isfinite(left_pos) and math.isfinite(right_pos)):
+            return
         if self._prev_wheel_pos is None or self._prev_wheel_ns is None:
             self._prev_wheel_pos = (left_pos, right_pos)
             self._prev_wheel_ns = stamp_ns
@@ -859,12 +934,12 @@ class PoseEstimator:
         if not self.scan_ready:
             self.scan_angle_accum += abs(dth)
 
-        # Compute velocity over a ~0.25 s window so 50 Hz encoder noise (sigma=0.005 rad)
+        # Compute velocity over a ~0.28 s window so 50 Hz encoder noise (sigma=0.005 rad)
         # does not trigger false velocity spikes while stopped.
         self._wheel_history.append((stamp_ns, left_pos, right_pos))
         ref_ns, ref_l, ref_r = self._wheel_history[0]
         for hist_ns, hist_l, hist_r in self._wheel_history:
-            if stamp_ns - hist_ns >= 200_000_000:
+            if stamp_ns - hist_ns >= 280_000_000:
                 ref_ns, ref_l, ref_r = hist_ns, hist_l, hist_r
             else:
                 break
@@ -958,33 +1033,48 @@ class PoseEstimator:
         marker_size = self.size_estimator.size
         cam_xy_yaw = self._cam_xy_yaw_in_base()
 
-        # Collect multiview scan frames ONLY while stationary/rotating in place (v_odom ~ 0).
+        # Collect diverse multiview scan keyframes ONLY while stationary/rotating in place (v_odom ~ 0).
         if not self.scan_ready and abs(self.v_odom) > 0.03 and self.localized:
             self.scan_ready = True
         if not self.scan_ready:
-            pnp_bases, r_hints = self._collect_pnp_seeds(
-                valid_obs, markers, marker_size, K, D, cam_xy_yaw, z_cam, is_free_fn
-            )
             for obs in valid_obs:
                 if obs.h_norm > self._best_marker_h:
                     self._best_marker_h = obs.h_norm
                     self._best_marker_odom_yaw = wrap_angle(odom_at_img[2] + obs.bearing)
-            if len(self._scan_frames) < 160:
-                self._scan_frames.append((odom_at_img, self.w_odom, valid_obs, pnp_bases, r_hints))
 
-            if len(self._scan_frames) >= 3:
-                mv = solve_multiview_bearings(
-                    self._scan_frames, markers, cam_xy_yaw, is_free_fn, use_range_hints=False
+            new_ids = {obs.marker_id for obs in valid_obs} - self._scan_distinct_ids
+            yaw_step = (
+                1.0
+                if self._last_scan_yaw is None
+                else abs(wrap_angle(odom_at_img[2] - self._last_scan_yaw))
+            )
+            should_store = (
+                len(self._scan_frames) < 48
+                and (bool(new_ids) or len(self._scan_frames) < 6 or yaw_step >= 0.14)
+            )
+            if should_store:
+                pnp_bases, r_hints = self._collect_pnp_seeds(
+                    valid_obs, markers, marker_size, K, D, cam_xy_yaw, z_cam, is_free_fn
                 )
-                if mv is not None:
-                    m2o_mv, _, _, _ = mv
-                    self.map_to_odom = m2o_mv
-                    self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
-                    self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw)
-                    self.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.04 ** 2]).astype(np.float64)
-                    self.localized = True
-                    self.scan_ready = True
-                    return True
+                self._scan_frames.append((odom_at_img, self.w_odom, valid_obs, pnp_bases, r_hints))
+                self._scan_distinct_ids.update(new_ids)
+                self._last_scan_yaw = odom_at_img[2]
+
+                if len(self._scan_distinct_ids) >= 3 and (
+                    bool(new_ids) or len(self._scan_frames) % 3 == 0
+                ):
+                    mv = solve_multiview_bearings(
+                        self._scan_frames, markers, cam_xy_yaw, is_free_fn, use_range_hints=False
+                    )
+                    if mv is not None:
+                        m2o_mv, _, _, _ = mv
+                        self.map_to_odom = m2o_mv
+                        self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
+                        self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw)
+                        self.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.04 ** 2]).astype(np.float64)
+                        self.localized = True
+                        self.scan_ready = True
+                        return True
 
         if not self.localized:
             init_pose = self._estimate_initial_pose(
@@ -1149,7 +1239,7 @@ class PoseEstimator:
                             P = I_KH @ P @ I_KH.T + K_y @ R_y @ K_y.T
                             updated_any = True
 
-        if updated_any:
+        if updated_any and np.all(np.isfinite(state)) and np.all(np.isfinite(P)):
             self._gate_reject_streak = 0
             self.P = 0.5 * (P + P.T)
             pose_img = (float(state[0]), float(state[1]), wrap_angle(float(state[2])))
@@ -1195,6 +1285,9 @@ class PoseEstimator:
         """Finalize initial scan using all collected frames (and stationary calibrated PnP)."""
         if self.scan_ready:
             return True
+        if callable(K) and D is None and is_free_fn is None:
+            is_free_fn = K
+            K = None
         cam_xy_yaw = self._cam_xy_yaw_in_base()
         z_cam = self._cam_z_in_base()
         marker_size = self.size_estimator.size

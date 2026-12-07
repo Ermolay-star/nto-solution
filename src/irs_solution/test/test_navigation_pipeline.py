@@ -15,6 +15,7 @@ if str(PKG_ROOT) not in sys.path:
 
 from irs_solution.controller import ControlPhase, PathFollowerController
 from irs_solution.localization import (
+    ArucoDetectorWrapper,
     DEFAULT_CAM_IN_BASE,
     MarkerObservation,
     PoseEstimator,
@@ -22,6 +23,7 @@ from irs_solution.localization import (
     WHEEL_BASE,
     WHEEL_RADIUS,
     solve_multiview_bearings,
+    solve_pnp_candidates,
     triangulate_from_bearings,
 )
 from irs_solution.math_utils import (
@@ -669,8 +671,8 @@ class NavigationPipelineTests(unittest.TestCase):
                 )
                 if obs:
                     est.update_aruco(stamp_ns, obs, graph.markers, K, D, model.is_raw_free)
-            if not est.scan_ready and est.scan_angle_accum >= 2.0 * math.pi + 0.30:
-                est.finalize_scan(graph.markers, model.is_raw_free)
+            if not est.scan_ready and est.scan_angle_accum >= 2.0 * math.pi + 0.15:
+                est.finalize_scan(graph.markers, K, D, model.is_raw_free)
             if est.scan_ready and step > 400:
                 break
 
@@ -714,6 +716,154 @@ class NavigationPipelineTests(unittest.TestCase):
 
         drift_p = math.hypot(est.map_pose[0] - base_pose_at_stop[0], est.map_pose[1] - base_pose_at_stop[1])
         self.assertLessEqual(drift_p, 0.04, f'Stationary drift detected: {drift_p:.3f} m')
+
+    def test_no_double_inflation_on_preinflated_costmap(self):
+        """Pre-inflated simulator costmap must not get inflated a second time."""
+        grid = build_training_01_grid()
+        # Narrow 0.40 m corridor passage around y=5.5 by adding simulated costmap inflation (0.30 m).
+        fine_res = 0.05
+        h = int(12.0 / fine_res)
+        w = int(10.0 / fine_res)
+        cost_data = np.zeros((h, w), dtype=np.int16)
+        for r in range(h):
+            wy = (r + 0.5) * fine_res
+            for c in range(w):
+                wx = (c + 0.5) * fine_res
+                if grid.sample_world(wx, wy, 100) >= 65:
+                    cost_data[r, c] = 100
+                elif wy < 5.20 or wy > 5.80:
+                    # Simulate aggressive costmap inflation near walls along y=5..6 corridor.
+                    if 5.0 <= wy <= 6.0 and 1.0 <= wx <= 9.0:
+                        cost_data[r, c] = 99
+                    elif 1.0 <= wx <= 9.0 and 5.0 <= wy <= 6.0:
+                        cost_data[r, c] = 50
+        # Put intermediate gradient values so SafeMapModel detects pre-inflated costmap.
+        cost_data[int(5.25 / fine_res), int(3.0 / fine_res)] = 60
+        costmap = GridData(
+            resolution=fine_res, width=w, height=h, origin_x=0.0, origin_y=0.0, data=cost_data
+        )
+
+        # Case A: costmap only (pre-inflated -> must not apply second 0.145m inflation).
+        model_cost_only = SafeMapModel(None, costmap)
+        self.assertTrue(model_cost_only.cost_already_inflated)
+        path_a = plan_safe_path(model_cost_only, (1.5, 5.5), (7.5, 5.5), 0.0)
+        self.assertIsNotNone(path_a)
+
+        # Case B: raw map + over-inflated costmap blocking start at (1.5, 5.18) (0.18m from wall).
+        model_both = SafeMapModel(grid, costmap)
+        path_b = plan_safe_path(model_both, (1.5, 5.18), (7.5, 5.5), 0.0)
+        self.assertIsNotNone(path_b)
+        self.assertLessEqual(math.hypot(path_b[0][0] - 1.5, path_b[0][1] - 5.18), 0.14)
+
+    def test_controller_hold_hysteresis_and_limit(self):
+        """Hold starts at <=0.05m/0.05rad, ignores jitter <0.12m/0.18rad, and caps reapproaches."""
+        goal = (2.0, 0.0, 0.0)
+        ctrl = PathFollowerController([(1.0, 0.0), (2.0, 0.0)], goal, start_time_sec=0.0, hold_duration_sec=3.3, max_reapproaches=2)
+        ctrl.phase = ControlPhase.FINAL_APPROACH
+
+        # Must not settle at 0.06 m; must settle inside 0.045 m / 0.04 rad.
+        ctrl.step((1.94, 0.0, 0.10), 0.0, 0.0, 0.1)
+        self.assertEqual(ctrl.phase, ControlPhase.FINAL_APPROACH)
+        ctrl.step((1.97, 0.0, 0.10), 0.0, 0.0, 0.2)
+        self.assertEqual(ctrl.phase, ControlPhase.FINAL_YAW)
+        ctrl.step((1.97, 0.0, 0.02), 0.0, 0.0, 0.3)
+        self.assertEqual(ctrl.phase, ControlPhase.HOLDING)
+
+        # Small ArUco jitter inside hysteresis (0.09 m, 0.13 rad) must NOT break hold.
+        for k in range(1, 35):
+            t = 0.3 + k * 0.1
+            jitter_x = 1.92 if k % 2 == 0 else 1.98
+            jitter_yaw = 0.12 if k % 2 == 0 else -0.10
+            v, w = ctrl.step((jitter_x, 0.0, jitter_yaw), 0.002, 0.01, t)
+            self.assertEqual((v, w), (0.0, 0.0))
+        self.assertEqual(ctrl.phase, ControlPhase.DONE)
+
+        # Exceeding hysteresis triggers reapproach up to max_reapproaches=2, then finishes.
+        ctrl2 = PathFollowerController([(1.0, 0.0), (2.0, 0.0)], goal, start_time_sec=0.0, hold_duration_sec=3.3, max_reapproaches=2)
+        ctrl2.phase = ControlPhase.HOLDING
+        ctrl2.step((1.80, 0.0, 0.0), 0.0, 0.0, 0.1)
+        self.assertEqual(ctrl2.phase, ControlPhase.FINAL_APPROACH)
+        self.assertEqual(ctrl2._reapproach_count, 1)
+        ctrl2.phase = ControlPhase.HOLDING
+        ctrl2.step((2.0, 0.0, 0.25), 0.0, 0.0, 0.2)
+        self.assertEqual(ctrl2.phase, ControlPhase.FINAL_YAW)
+        self.assertEqual(ctrl2._reapproach_count, 2)
+        ctrl2.phase = ControlPhase.HOLDING
+        # 3rd disturbance is capped: stays HOLDING and completes 3.3s hold.
+        for k in range(36):
+            ctrl2.step((1.84, 0.0, 0.22), 0.0, 0.0, 0.3 + k * 0.1)
+        self.assertEqual(ctrl2.phase, ControlPhase.DONE)
+
+    def test_aruco_detector_noise_and_pnp_filter(self):
+        """Verify DICT_5X5_250 detection under sigma=0.05 noise and PnP outlier rejection."""
+        import cv2
+
+        K = np.array([[554.256, 0.0, 320.0], [0.0, 554.256, 240.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+        det = ArucoDetectorWrapper()
+
+        aruco = cv2.aruco
+        dic = aruco.getPredefinedDictionary(aruco.DICT_5X5_250)
+        if hasattr(aruco, 'generateImageMarker'):
+            m_img = aruco.generateImageMarker(dic, 12, 200)
+        else:
+            m_img = aruco.drawMarker(dic, 12, 200)
+        bordered = np.full((240, 240), 245, dtype=np.uint8)
+        bordered[20:220, 20:220] = m_img
+
+        half = 0.10
+        obj = np.array(
+            [[-half, -half, 0], [half, -half, 0], [half, half, 0], [-half, half, 0]],
+            dtype=np.float32,
+        )
+        pts2d, _ = cv2.projectPoints(
+            obj, np.array([0.0, 0.15, 0.0], dtype=np.float32), np.array([0.0, 0.0, 2.0], dtype=np.float32), K, D
+        )
+        H = cv2.getPerspectiveTransform(
+            np.array([[0, 0], [239, 0], [239, 239], [0, 239]], dtype=np.float32),
+            pts2d.reshape(4, 2),
+        )
+        bg = np.full((480, 640), 120, dtype=np.uint8)
+        warped = cv2.warpPerspective(bordered, H, (640, 480))
+        mask = cv2.warpPerspective(np.full_like(bordered, 255), H, (640, 480))
+        comp = np.where(mask > 0, warped, bg)
+        comp_bgr = cv2.cvtColor(comp, cv2.COLOR_GRAY2BGR)
+
+        np_rng = np.random.default_rng(7)
+        noisy = np.clip(
+            comp_bgr.astype(np.float32) + np_rng.normal(0.0, 0.05 * 255.0, comp_bgr.shape),
+            0,
+            255,
+        ).astype(np.uint8)
+        obs = det.detect(noisy, K, D)
+        self.assertTrue(any(o.marker_id == 12 for o in obs))
+
+        # Corrupted non-planar corners must be rejected by reprojection / tilt checks.
+        T_cv = np.eye(4, dtype=np.float64)
+        bad_corners = np.array([[100, 100], [200, 100], [110, 115], [200, 200]], dtype=np.float64)
+        self.assertEqual(solve_pnp_candidates(bad_corners, 0.20, K, D, T_cv, DEFAULT_CAM_IN_BASE), [])
+
+    def test_starter_node_no_nested_lock_or_illegal_cancel(self):
+        """Static check: StarterNode must never call _stop_robot_now() while holding self._lock."""
+        import ast
+
+        starter_path = PKG_ROOT / 'irs_solution' / 'starter_node.py'
+        tree = ast.parse(starter_path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.With):
+                uses_lock = any(
+                    isinstance(item.context_expr, ast.Attribute)
+                    and item.context_expr.attr == '_lock'
+                    for item in node.items
+                )
+                if uses_lock:
+                    for sub in ast.walk(node):
+                        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                            self.assertNotIn(
+                                sub.func.attr,
+                                ('_stop_robot_now', '_set_cmd'),
+                                f'Nested lock call {sub.func.attr} found inside `with self._lock:`',
+                            )
 
 
 if __name__ == '__main__':

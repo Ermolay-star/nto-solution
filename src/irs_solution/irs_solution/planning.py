@@ -153,20 +153,31 @@ class SafeMapModel:
             in_c = (cols_c >= 0) & (cols_c < costmap.width) & (rows_c >= 0) & (rows_c < costmap.height)
             vals_c = np.full((self.height, self.width), 100, dtype=np.int16)
             vals_c[in_c] = costmap.data[rows_c[in_c], cols_c[in_c]]
+            cost_already_inflated = bool(np.any((vals_c > 0) & (vals_c < 99)))
             if raw_map is None:
                 raw_free = (vals_c >= 0) & (vals_c < 99)
             cost_lethal = vals_c >= 99
             cost_norm = np.clip(vals_c.astype(np.float64), 0.0, 100.0) / 100.0
         else:
+            cost_already_inflated = False
             cost_lethal = np.zeros((self.height, self.width), dtype=bool)
             cost_norm = np.zeros((self.height, self.width), dtype=np.float64)
 
         self.raw_free = raw_free
+        self.cost_already_inflated = cost_already_inflated
         raw_dist = _euclidean_distance_transform(raw_free, planning_res)
         # Subtract 0.5*res so distance is measured conservatively to cell edge, not center.
         self.dist_to_wall = np.maximum(0.0, raw_dist - 0.5 * planning_res)
-        # Hard-blocked if closer than hard_clearance to raw wall OR lethal in costmap.
-        self.blocked = (self.dist_to_wall < hard_clearance) | cost_lethal
+        if raw_map is not None:
+            # Inflate raw /map by >= hard_clearance; avoid double inflation from pre-inflated costmap.
+            # Keep unmapped lethal costmap cells only when far from raw /map walls.
+            unmapped_lethal = cost_lethal & (self.dist_to_wall >= 0.45)
+            self.blocked = (self.dist_to_wall < hard_clearance) | unmapped_lethal
+        elif cost_already_inflated:
+            # Simulator costmap is already inflated; do not inflate a second time on top of it.
+            self.blocked = cost_lethal
+        else:
+            self.blocked = (self.dist_to_wall < hard_clearance) | cost_lethal
         # Extra penalty keeps trajectories away from walls / along corridor centerlines.
         wall_penalty = np.clip((preferred_clearance - self.dist_to_wall) / preferred_clearance, 0.0, 1.0)
         self.traversal_penalty = 4.0 * wall_penalty + 0.8 * cost_norm
@@ -263,14 +274,14 @@ def plan_safe_path(
     )
     if endpoints_ok:
         return res
-    # Fallback for tight passages or overly conservative costmap inflation near start/goal.
+    # Fallback when start/goal or tight passages were clipped by unmapped costmap cells.
     if map_model._raw_map is not None or map_model._costmap is not None:
         relaxed = SafeMapModel(
             map_model._raw_map,
             None if map_model._raw_map is not None else map_model._costmap,
             planning_res=map_model.planning_res,
-            hard_clearance=0.12,
-            preferred_clearance=0.30,
+            hard_clearance=0.14,
+            preferred_clearance=0.32,
         )
         res_relaxed = _plan_with_model(relaxed, start_xy, goal_xy, goal_yaw, sample_step)
         if res_relaxed is not None:
