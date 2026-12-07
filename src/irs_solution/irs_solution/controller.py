@@ -12,6 +12,7 @@ class ControlPhase(str, Enum):
     FOLLOW_PATH = 'follow_path'
     FINAL_APPROACH = 'final_approach'
     FINAL_YAW = 'final_yaw'
+    RECOVERING = 'recovering'
     HOLDING = 'holding'
     DONE = 'done'
 
@@ -52,6 +53,13 @@ class PathFollowerController:
         self._last_cmd_v = 0.0
         self._last_cmd_w = 0.0
         self._last_step_sec = start_time_sec
+        self._stall_elapsed = 0.0
+        self._recover_until_sec = -1e9
+        self._recover_resume_phase = ControlPhase.FOLLOW_PATH
+        self._recover_w = 0.0
+        self._recovery_count = 0
+        self._close_stall_recoveries = 0
+        self._recovery_cooldown_until = -1e9
 
         # Precompute cumulative arc length remaining from each waypoint to end.
         n = len(self.path)
@@ -72,6 +80,7 @@ class PathFollowerController:
         w_odom: float,
         now_sec: float,
         allow_reapproach: bool = True,
+        latest_ranges: Optional[tuple[Optional[float], Optional[float]]] = None,
     ) -> tuple[float, float]:
         """Compute (linear.x, angular.z) command for current simulation time."""
         dt = max(1e-3, min(0.2, now_sec - self._last_step_sec))
@@ -82,10 +91,78 @@ class PathFollowerController:
         d_goal = math.hypot(gx - x, gy - y)
         yaw_err = wrap_angle(gth - th)
 
+        rl_raw = latest_ranges[0] if latest_ranges is not None and len(latest_ranges) >= 2 else None
+        rr_raw = latest_ranges[1] if latest_ranges is not None and len(latest_ranges) >= 2 else None
+        rl_val = float(rl_raw) if (rl_raw is not None and math.isfinite(rl_raw) and 0.01 <= rl_raw <= 2.45) else None
+        rr_val = float(rr_raw) if (rr_raw is not None and math.isfinite(rr_raw) and 0.01 <= rr_raw <= 2.45) else None
+        valid_ranges = [r for r in (rl_val, rr_val) if r is not None]
+        min_range = min(valid_ranges) if valid_ranges else None
+
+        # Detect physical obstacle stall and recover without replanning /planned_path.
+        if self.phase in (
+            ControlPhase.ALIGN_START,
+            ControlPhase.FOLLOW_PATH,
+            ControlPhase.FINAL_APPROACH,
+            ControlPhase.FINAL_YAW,
+        ):
+            commanding_motion = abs(self._last_cmd_v) > 0.05 or abs(self._last_cmd_w) > 0.15
+            if (
+                commanding_motion
+                and now_sec >= self._recovery_cooldown_until
+                and abs(v_odom) < 0.015
+                and abs(w_odom) < 0.030
+            ):
+                self._stall_elapsed += dt
+            else:
+                self._stall_elapsed = 0.0
+
+            if self._stall_elapsed >= 0.75:
+                self._stall_elapsed = 0.0
+                if (
+                    self.phase == ControlPhase.FINAL_APPROACH
+                    and d_goal <= 0.12
+                    and self._close_stall_recoveries >= 1
+                ):
+                    self.phase = ControlPhase.FINAL_YAW
+                elif self._recovery_count < 4:
+                    self._recovery_count += 1
+                    if d_goal <= 0.12:
+                        self._close_stall_recoveries += 1
+                    self._recover_resume_phase = self.phase
+                    self._recover_until_sec = now_sec + 0.65
+                    if rl_val is not None and rr_val is not None and rl_val < rr_val - 0.02:
+                        self._recover_w = -0.45
+                    elif rl_val is not None and rr_val is not None and rr_val < rl_val - 0.02:
+                        self._recover_w = 0.45
+                    elif rl_val is not None and rl_val < 0.18 and (rr_val is None or rr_val >= 0.25):
+                        self._recover_w = -0.45
+                    elif rr_val is not None and rr_val < 0.18 and (rl_val is None or rl_val >= 0.25):
+                        self._recover_w = 0.45
+                    elif abs(self._last_cmd_w) >= 0.15:
+                        self._recover_w = -math.copysign(0.35, self._last_cmd_w)
+                    else:
+                        self._recover_w = 0.0
+                    self.phase = ControlPhase.RECOVERING
+        else:
+            self._stall_elapsed = 0.0
+
         v_des = 0.0
         w_des = 0.0
 
+        if self.phase == ControlPhase.RECOVERING:
+            if now_sec >= self._recover_until_sec:
+                resume = self._recover_resume_phase
+                self.phase = resume if resume != ControlPhase.FINAL_YAW else ControlPhase.FINAL_APPROACH
+                if self.phase == ControlPhase.FOLLOW_PATH:
+                    self._advance_progress(x, y)
+                self._recovery_cooldown_until = now_sec + 1.5
+                self._stall_elapsed = 0.0
+            else:
+                v_des = -0.15
+                w_des = self._recover_w
+
         if self.phase == ControlPhase.ALIGN_START:
+            self._advance_progress(x, y)
             tx, ty, _ = self._find_lookahead(pose, lookahead=0.22)
             if math.hypot(tx - x, ty - y) < 0.05:
                 tx, ty = gx, gy
@@ -123,6 +200,12 @@ class PathFollowerController:
                     corner_cap = max(0.14, 0.35 * (1.0 - min(1.0, upcoming_turn / 1.45) * 0.55))
                     v_des = min(corner_cap, max(0.06, v_brake)) * turn_scale
                     w_des = _clamp(v_des * kappa + 1.5 * alpha, -1.1, 1.1)
+                    if d_goal > 0.35 and min_range is not None and min_range < 0.16:
+                        v_des = min(v_des, 0.08)
+                        if rl_val is not None and (rr_val is None or rl_val < rr_val - 0.015):
+                            w_des = _clamp(w_des - 0.50, -1.1, 1.1)
+                        elif rr_val is not None and (rl_val is None or rr_val < rl_val - 0.015):
+                            w_des = _clamp(w_des + 0.50, -1.1, 1.1)
 
         if self.phase == ControlPhase.FINAL_APPROACH:
             if d_goal <= 0.045:

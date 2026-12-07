@@ -1042,6 +1042,98 @@ class NavigationPipelineTests(unittest.TestCase):
         self.assertGreater(min_clearance, 0.14)
         self.assertGreaterEqual(hold_t, 2.0)
 
+    def test_stationary_hold_covariance_floor_and_stage_rescan(self):
+        """Stationary single-marker frames must not collapse P or pull m2o; stage rescan keeps TF alive."""
+        grid = build_training_01_grid()
+        model = SafeMapModel(grid, None)
+        graph = build_training_markers(grid)
+        K = np.array([[554.256, 0.0, 320.0], [0.0, 554.256, 240.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+
+        est = PoseEstimator()
+        est.localized = True
+        est.scan_ready = True
+        est.map_to_odom = (5.5, 5.5, 0.0)
+        est.map_pose = (5.5, 5.5, 0.0)
+        est.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.04 ** 2]).astype(np.float64)
+        est.size_estimator._tri_samples.extend([0.13] * 6)
+        est.size_estimator._median_size = 0.13
+
+        rng = random.Random(101)
+        obs = simulate_camera_observations((5.5, 5.5, 0.0), graph, model, rng, marker_size=0.13)
+        self.assertTrue(obs)
+        single = [obs[0]]
+
+        phi_l, phi_r = 0.0, 0.0
+        for i in range(1, 101):
+            ns = i * 50_000_000  # 20 Hz for 5 seconds stationary
+            est.update_wheel_odom(ns, phi_l, phi_r)
+            est.update_aruco(ns, single, graph.markers, K, D, model.is_raw_free)
+            self.assertGreaterEqual(float(est.P[0, 0]), 0.015 ** 2 - 1e-12)
+            self.assertGreaterEqual(float(est.P[1, 1]), 0.015 ** 2 - 1e-12)
+            self.assertGreaterEqual(float(est.P[2, 2]), 0.012 ** 2 - 1e-12)
+
+        self.assertLess(math.hypot(est.map_pose[0] - 5.5, est.map_pose[1] - 5.5), 0.15)
+
+        est.start_stage_rescan()
+        self.assertTrue(est.localized)
+        self.assertFalse(est.scan_ready)
+        self.assertGreaterEqual(float(est.P[0, 0] + est.P[1, 1]), 0.012)
+        self.assertEqual(est.scan_angle_accum, 0.0)
+
+    def test_controller_stall_recovery_and_range_deflection(self):
+        """Physical bumper stall triggers brief RECOVERING backup and later settles in DONE."""
+        path = [(0.0 + 0.05 * i, 0.0) for i in range(41)]  # 0.0 .. 2.0
+        goal = (2.0, 0.0, 0.0)
+        ctrl = PathFollowerController(path, goal, start_time_sec=0.0, hold_duration_sec=3.3)
+
+        # Far from goal, close right-side range slows down and nudges nose left (positive w).
+        ctrl_obs = PathFollowerController(path, goal, start_time_sec=0.0, hold_duration_sec=3.3)
+        t_init = 0.0
+        for _ in range(10):
+            t_init += 0.05
+            ctrl.step((0.5, 0.0, 0.0), 0.25, 0.0, t_init, latest_ranges=(2.5, 2.5))
+            ctrl_obs.step((0.5, 0.0, 0.0), 0.25, 0.0, t_init, latest_ranges=(2.5, 2.5))
+        t_init += 0.05
+        v_clear, w_clear = ctrl.step((0.5, 0.0, 0.0), 0.25, 0.0, t_init, latest_ranges=(2.5, 2.5))
+        v_edge, w_edge = ctrl_obs.step((0.5, 0.0, 0.0), 0.25, 0.0, t_init, latest_ranges=(2.5, 0.11))
+        self.assertGreater(v_clear, 0.15)
+        self.assertLess(v_edge, v_clear)
+        self.assertGreater(w_edge, w_clear)
+
+        # Simulate stalled robot against a left-front wall edge with wheels barely moving.
+        t = t_init + 0.05
+        saw_recover = False
+        rec_v, rec_w = 0.0, 0.0
+        while t < 3.0:
+            v, w = ctrl.step((1.0, 0.0, 0.0), 0.0, 0.0, t, latest_ranges=(0.05, 2.5))
+            if ctrl.phase == ControlPhase.RECOVERING and not saw_recover:
+                saw_recover = True
+            if saw_recover and v < 0.0:
+                rec_v, rec_w = v, w
+                break
+            t += 0.05
+        self.assertTrue(saw_recover)
+        self.assertLess(rec_v, 0.0)
+        self.assertLess(rec_w, 0.0)
+
+        # Finish recovery window and settle cleanly at goal for 3.3s hold.
+        t += 0.8
+        ctrl.step((1.98, 0.0, 0.0), 0.05, 0.0, t, latest_ranges=(0.30, 0.30))
+        self.assertNotEqual(ctrl.phase, ControlPhase.RECOVERING)
+        for _ in range(10):
+            t += 0.05
+            ctrl.step((2.0, 0.0, 0.0), 0.0, 0.0, t, latest_ranges=(0.25, 0.25))
+            if ctrl.phase == ControlPhase.HOLDING:
+                break
+        self.assertEqual(ctrl.phase, ControlPhase.HOLDING)
+        for _ in range(70):
+            t += 0.05
+            ctrl.step((2.0, 0.0, 0.0), 0.0, 0.0, t, latest_ranges=(0.25, 0.25))
+            if ctrl.phase == ControlPhase.DONE:
+                break
+        self.assertEqual(ctrl.phase, ControlPhase.DONE)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -114,6 +114,7 @@ class StarterNode(Node):
         self._desired_w = 0.0
         self._goal_active = False
         self._goal_seq = 0
+        self._completed_stages = 0
         self._cancel_requested = False
 
         self._last_path_seq = 0
@@ -727,11 +728,17 @@ class StarterNode(Node):
 
             # 2) Full 360-deg scan in place (linear.x = 0) to observe all markers and wall ranges.
             with self._lock:
+                is_stage_rescan = self._completed_stages > 0
+                if is_stage_rescan and self._estimator.scan_ready:
+                    self._estimator.start_stage_rescan()
                 scan_ready = self._estimator.scan_ready
                 pos_var = float(self._estimator.P[0, 0] + self._estimator.P[1, 1])
 
             if not scan_ready:
-                self.get_logger().info('Scanning in place for multiview ArUco localization...')
+                if is_stage_rescan:
+                    self.get_logger().info('New Task 3 stage; refreshing multiview localization before planning...')
+                else:
+                    self.get_logger().info('Scanning in place for multiview ArUco localization...')
                 search_start = self._sim_now_sec()
                 search_wall = time.monotonic() + 35.0
                 while time.monotonic() < search_wall:
@@ -883,12 +890,21 @@ class StarterNode(Node):
                     pose = self._estimator.map_pose
                     v_odom = self._estimator.v_odom
                     w_odom = self._estimator.w_odom
+                    latest_ranges = (
+                        self._ranges.get('left'),
+                        self._ranges.get('right'),
+                    )
 
                 now_sec = self._sim_now_sec()
                 elapsed = now_sec - nav_start_sec
 
                 v_cmd, w_cmd = controller.step(
-                    pose, v_odom, w_odom, now_sec, allow_reapproach=True
+                    pose,
+                    v_odom,
+                    w_odom,
+                    now_sec,
+                    allow_reapproach=True,
+                    latest_ranges=latest_ranges,
                 )
                 self._set_cmd(v_cmd, w_cmd)
 
@@ -923,6 +939,7 @@ class StarterNode(Node):
             with self._lock:
                 if self._goal_seq == my_goal_seq:
                     self._goal_active = False
+                self._completed_stages += 1
             result.error_msg = ''
             goal_handle.succeed()
             return result

@@ -1173,6 +1173,25 @@ class PoseEstimator:
         self._best_marker_h: float = 0.0
         self._mismatch_streak = 0
         self._gate_reject_streak = 0
+        self._last_stationary_single_ns: Optional[int] = None
+
+    def start_stage_rescan(self) -> None:
+        """Prepare a fresh 360-deg multiview scan for a new Task 3 stage while keeping TF alive."""
+        self.scan_ready = False
+        self.scan_angle_accum = 0.0
+        self.P = np.maximum(
+            self.P,
+            np.diag([0.08 ** 2, 0.08 ** 2, 0.06 ** 2]).astype(np.float64),
+        )
+        self._scan_frames = []
+        self._scan_ranges = []
+        self._scan_distinct_ids = set()
+        self._last_scan_yaw = self.odom_pose[2] if self.has_wheel_odom else None
+        self._best_marker_odom_yaw = None
+        self._best_marker_h = 0.0
+        self._mismatch_streak = 0
+        self._gate_reject_streak = 0
+        self._last_stationary_single_ns = None
 
     def set_range_transforms(self, range_tfs: dict[str, tuple[float, float, float]]) -> None:
         self.range_tfs = dict(range_tfs)
@@ -1318,6 +1337,20 @@ class PoseEstimator:
         if not valid_obs:
             return False
 
+        if (
+            self.localized
+            and len(valid_obs) == 1
+            and abs(self.v_odom) < 0.015
+            and abs(self.w_odom) < 0.030
+            and self.scan_ready
+        ):
+            if (
+                self._last_stationary_single_ns is not None
+                and 0 <= stamp_ns - self._last_stationary_single_ns < 500_000_000
+            ):
+                return False
+            self._last_stationary_single_ns = stamp_ns
+
         odom_at_img = self.interpolate_odom(stamp_ns)
         z_cam = self._cam_z_in_base()
 
@@ -1386,25 +1419,28 @@ class PoseEstimator:
                         )
                     if mv is not None:
                         m2o_mv, min_eig_b, mv_ids, _ = mv
-                        self.map_to_odom = m2o_mv
-                        self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
-                        self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw, allowed_ids=mv_ids)
-                        self.P = np.diag([0.06 ** 2, 0.06 ** 2, 0.05 ** 2]).astype(np.float64)
-                        self.localized = True
-                        if self.scan_angle_accum >= 4.7 and len(mv_ids) >= 4 and min_eig_b >= 120.0:
-                            # Verify >= 125 deg angular spread around robot before early-exiting 360 spin.
-                            bx, by, _ = pose2d_compose(m2o_mv, odom_at_img)
-                            angs = sorted(
-                                math.atan2(float(markers[mid].pos_map[1]) - by, float(markers[mid].pos_map[0]) - bx)
-                                for mid in mv_ids
-                            )
-                            gaps = [
-                                (angs[(i + 1) % len(angs)] - angs[i]) % (2.0 * math.pi)
-                                for i in range(len(angs))
-                            ]
-                            if 2.0 * math.pi - max(gaps) >= 2.2:
-                                self.scan_ready = True
-                        return True
+                        strong_mv = len(mv_ids) >= 3 and min_eig_b >= 45.0
+                        if (not self.localized) or strong_mv:
+                            self.map_to_odom = m2o_mv
+                            self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
+                            self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw, allowed_ids=mv_ids)
+                            self.P = np.diag([0.06 ** 2, 0.06 ** 2, 0.05 ** 2]).astype(np.float64)
+                            self.localized = True
+                            if self.scan_angle_accum >= 4.7 and len(mv_ids) >= 4 and min_eig_b >= 120.0:
+                                # Verify >= 125 deg angular spread around robot before early-exiting 360 spin.
+                                bx, by, _ = pose2d_compose(m2o_mv, odom_at_img)
+                                angs = sorted(
+                                    math.atan2(float(markers[mid].pos_map[1]) - by, float(markers[mid].pos_map[0]) - bx)
+                                    for mid in mv_ids
+                                )
+                                gaps = [
+                                    (angs[(i + 1) % len(angs)] - angs[i]) % (2.0 * math.pi)
+                                    for i in range(len(angs))
+                                ]
+                                if 2.0 * math.pi - max(gaps) >= 2.2:
+                                    self.scan_ready = True
+                            return True
+                        # During a stage rescan when already localized, wait for 3+ markers or let EKF update below.
 
         if not self.localized:
             init_pose = self._estimate_initial_pose(
@@ -1473,6 +1509,11 @@ class PoseEstimator:
                 self._mismatch_streak = 0
 
         cx_b, cy_b, cth_b = cam_xy_yaw
+        stationary_single = (
+            len(valid_obs) == 1
+            and abs(self.v_odom) < 0.015
+            and abs(self.w_odom) < 0.030
+        )
         updated_any = False
 
         # Compute range hints and update marker size from current EKF depth when accurate.
@@ -1501,6 +1542,8 @@ class PoseEstimator:
                 (-dy * dxc_dth + dx * dyc_dth) / r2 - 1.0,
             ]], dtype=np.float64)
             sigma_b = 0.014 + 0.025 * abs(self.w_odom)
+            if stationary_single:
+                sigma_b = max(sigma_b, 0.030)
             R_b = np.array([[sigma_b * sigma_b]], dtype=np.float64)
             S_b = float((H_b @ P @ H_b.T + R_b)[0, 0])
             if (innov_b * innov_b) / max(1e-9, S_b) < 25.0:
@@ -1538,7 +1581,9 @@ class PoseEstimator:
                     -dy / r,
                     -(dx * dxc_dth + dy * dyc_dth) / r,
                 ]], dtype=np.float64)
-                if len(self.size_estimator._tri_samples) >= 5:
+                if stationary_single:
+                    sigma_d = max(0.30, 0.30 * d_meas)
+                elif len(self.size_estimator._tri_samples) >= 5:
                     sigma_d = max(0.10, 0.10 * d_meas + 0.04 * d_meas * d_meas) + 0.05 * abs(self.v_odom)
                 else:
                     sigma_d = max(0.25, 0.25 * d_meas) + 0.06 * abs(self.v_odom)
@@ -1576,7 +1621,11 @@ class PoseEstimator:
 
         if updated_any and np.all(np.isfinite(state)) and np.all(np.isfinite(P)):
             self._gate_reject_streak = 0
-            self.P = 0.5 * (P + P.T)
+            P = 0.5 * (P + P.T)
+            P[0, 0] = max(float(P[0, 0]), 0.015 ** 2)
+            P[1, 1] = max(float(P[1, 1]), 0.015 ** 2)
+            P[2, 2] = max(float(P[2, 2]), 0.012 ** 2)
+            self.P = P
             pose_img = (float(state[0]), float(state[1]), wrap_angle(float(state[2])))
             self.map_to_odom = pose2d_compose(pose_img, pose2d_inverse(odom_at_img))
             self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
@@ -1666,42 +1715,48 @@ class PoseEstimator:
                     )
                 if mv is not None:
                     m2o_mv, min_eig_b, mv_ids, _ = mv
-                    self.map_to_odom = m2o_mv
-                    self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
-                    if len(mv_ids) >= 3 and min_eig_b >= 45.0:
-                        self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw, allowed_ids=mv_ids)
-                        self.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.04 ** 2]).astype(np.float64)
-                    else:
-                        self.P = np.diag([0.14 ** 2, 0.14 ** 2, 0.07 ** 2]).astype(np.float64)
-                    self.localized = True
+                    was_localized = self.localized
+                    strong_enough = (len(mv_ids) >= 3 and min_eig_b >= 45.0) or (
+                        len(mv_ids) >= 2 and min_eig_b >= 30.0
+                    )
+                    if (not was_localized) or strong_enough:
+                        self.map_to_odom = m2o_mv
+                        self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
+                        if len(mv_ids) >= 3 and min_eig_b >= 45.0:
+                            self._calibrate_size_from_m2o(m2o_mv, markers, cam_xy_yaw, allowed_ids=mv_ids)
+                            self.P = np.diag([0.05 ** 2, 0.05 ** 2, 0.04 ** 2]).astype(np.float64)
+                        else:
+                            self.P = np.diag([0.14 ** 2, 0.14 ** 2, 0.07 ** 2]).astype(np.float64)
+                        self.localized = True
                     self.scan_ready = True
                     return True
 
-            # Single-marker (or fallback): use median of stationary calibrated PnP poses passing wall & range checks.
-            stat_m2o: list[tuple[float, float, float]] = []
-            all_m2o: list[tuple[float, float, float]] = []
-            for odom_i, w_odom_i, _, pnp_bases, _ in refreshed_frames:
-                for pb in pnp_bases:
-                    m2o_i = pose2d_compose(pb, pose2d_inverse(odom_i))
-                    if _range_consistency_penalty(m2o_i, self._scan_ranges, self.range_tfs, is_free_fn) > 0.8:
-                        continue
-                    all_m2o.append(m2o_i)
-                    if abs(w_odom_i) < 0.20:
-                        stat_m2o.append(m2o_i)
-            chosen = stat_m2o if stat_m2o else all_m2o
-            if chosen:
-                med_m2o = (
-                    float(np.median([p[0] for p in chosen])),
-                    float(np.median([p[1] for p in chosen])),
-                    math.atan2(
-                        sum(math.sin(p[2]) for p in chosen),
-                        sum(math.cos(p[2]) for p in chosen),
-                    ),
-                )
-                self.map_to_odom = med_m2o
-                self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
-                self.P = np.diag([0.16 ** 2, 0.16 ** 2, 0.08 ** 2]).astype(np.float64)
-                self.localized = True
+            # Single-marker (or fallback): only initialize if not already localized.
+            if not self.localized:
+                stat_m2o: list[tuple[float, float, float]] = []
+                all_m2o: list[tuple[float, float, float]] = []
+                for odom_i, w_odom_i, _, pnp_bases, _ in refreshed_frames:
+                    for pb in pnp_bases:
+                        m2o_i = pose2d_compose(pb, pose2d_inverse(odom_i))
+                        if _range_consistency_penalty(m2o_i, self._scan_ranges, self.range_tfs, is_free_fn) > 0.8:
+                            continue
+                        all_m2o.append(m2o_i)
+                        if abs(w_odom_i) < 0.20:
+                            stat_m2o.append(m2o_i)
+                chosen = stat_m2o if stat_m2o else all_m2o
+                if chosen:
+                    med_m2o = (
+                        float(np.median([p[0] for p in chosen])),
+                        float(np.median([p[1] for p in chosen])),
+                        math.atan2(
+                            sum(math.sin(p[2]) for p in chosen),
+                            sum(math.cos(p[2]) for p in chosen),
+                        ),
+                    )
+                    self.map_to_odom = med_m2o
+                    self.map_pose = pose2d_compose(self.map_to_odom, self.odom_pose)
+                    self.P = np.diag([0.16 ** 2, 0.16 ** 2, 0.08 ** 2]).astype(np.float64)
+                    self.localized = True
 
         self.scan_ready = True
         return self.localized
